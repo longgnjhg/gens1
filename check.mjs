@@ -11,7 +11,7 @@ window.requestAnimationFrame=()=>{}
 renderer.render=()=>{}
 window.test={
  step(n=1){while(n--)frame(prev+50)},
- get state(){return {active,hp,stage:data.stage,stamina,air,glide,paused,time,alive:foes.filter(e=>e.hp>0).length,player,focus:focus?.type,crystals:data.crystals,power:data.power}},
+ get state(){return {active,hp,arena,clear:data.clear,opened:data.opened.length,heals:data.heals,trial,boss:foes[0]?.hp,rage:foes[0]?.rage,wind:foes[0]?.wind,stage:data.stage,stamina,air,glide,paused,time,alive:foes.filter(e=>e.hp>0).length,player,focus:focus?.type,crystals:data.crystals,power:data.power}},
  target(i){const s=sites[i];player.set(s.x,height(s.x,s.z+1),s.z+1)},
  walk(i){
    const s=sites[i],trace=[]
@@ -25,13 +25,16 @@ window.test={
    return {dist:dist(s),trace,obstacles:blocks.filter(([x,z,r])=>Math.hypot(x-player.x,z-player.z)<r+1)}
  },
  crystal(){player.copy(loot[0].position)},
+ cache(){player.copy(chests[0].position)},
+ spring(){const {x,z}=springs[0];player.set(x,height(x,z),z);air=false},
+ settings(){return [data.music,data.mood,data.guide,data.quality,data.shake ]},
 }
 `
 const code = await build({
   stdin: { contents: harness, resolveDir: process.cwd() },
   bundle: true,
   write: false,
-  loader: { '.webp': 'dataurl' },
+  loader: { '.webp': 'dataurl', '.mp3': 'dataurl' },
 })
 const browser = await chromium.launch({
   executablePath: process.env.CHROMIUM || '/usr/bin/chromium',
@@ -64,6 +67,9 @@ try {
   await step(105)
   await key('m')
   assert.equal((await step(1)).paused, 'm')
+  const frozen = await step(1)
+  assert.equal((await step(100)).time, frozen.time)
+  assert(await p.evaluate(() => document.querySelector('#party').inert))
   await key('Escape')
   await p.evaluate(() => test.crystal())
   assert.equal((await step(1)).focus, 'loot')
@@ -71,7 +77,7 @@ try {
   assert.equal((await step()).crystals, 1)
   for (let i = 0; i < 3; i++) {
     const walk = await p.evaluate((i) => test.walk(i), i)
-    console.log(walk)
+
     assert(walk.dist < 2)
     assert.equal((await step(1)).alive, i + 2)
     if (i === 0) {
@@ -103,9 +109,69 @@ try {
     console.log('Shrine', i + 1, 'cleared')
     if (i < 2) await step(290)
   }
-  assert.equal((await step()).paused, 'win')
+  assert.equal((await step()).focus, 'gate')
+  await key('f')
+  assert.equal((await step()).arena, true)
+  await p.keyboard.down('w')
+  await step(27)
+  await p.keyboard.up('w')
+  let end = await step()
+  assert(end.wind > 0)
+  await key('Shift')
+  await step(10)
+  let eclipse = false
+  for (let n = 0; n < 36; n++) {
+    await key(String(1 + (n % 3)))
+    await key('e')
+    await step(10)
+    await key('q')
+    await step(15)
+    await p.keyboard.down('j')
+    end = await step(17)
+    await p.keyboard.up('j')
+    eclipse ||= end.rage
+    if (end.paused) break
+    if (end.hp < 650) await key('r')
+  }
+  console.log('Sunkeeper defeated in both phases')
+  assert(eclipse)
+  assert.equal(end.paused, 'win')
+  assert(end.clear)
+  await click('#again')
+  assert((await step()).trial)
+  assert.equal((await step(1100)).paused, 'down')
+  await click('#retry')
+  assert.equal((await step()).hp, 1450)
+  await key('Escape')
+  await click('#leave')
+  assert(!(await step()).arena)
+  await key('m')
+  await click('#travel0')
+  assert.equal((await step()).player.z, 26)
+  await p.evaluate(() => test.cache())
+  assert.equal((await step()).focus, 'cache')
+  await key('f')
+  assert.equal((await step()).opened, 1)
+  await key('b')
+  const h = (await step()).heals
+  await click('#brew')
+  assert.equal((await step()).heals, h + 1)
+  await key('Escape')
+  await p.evaluate(() => test.spring())
+  assert.equal((await step()).focus, 'current')
+  await key('f')
+  const launched = await step(16)
+  assert(launched.glide && launched.player.y > 14)
+  await key('Escape')
+  for (let toggle of ['music', 'mood', 'quality', 'guidePet', 'shake']) await click('#' + toggle)
+  assert.deepEqual(await p.evaluate(() => test.settings()), [false, 1, false, false, false])
+
   await p.reload()
-  assert.equal((await step()).stage, 3)
+  const loaded = await step()
+  assert.equal(loaded.stage, 3)
+  assert(loaded.clear)
+  assert.equal(loaded.opened, 1)
+  assert.deepEqual(await p.evaluate(() => test.settings()), [false, 1, false, false, false])
   await key('Escape')
   await click('#reset')
   await click('#confirm')

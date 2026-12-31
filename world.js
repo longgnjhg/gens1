@@ -1,3 +1,5 @@
+import { court, makeCourt } from './aster.js'
+import { atmosphere, foliage } from './atmosphere.js'
 import * as T from 'three'
 import sky from './assets/sky.webp'
 import {
@@ -30,6 +32,10 @@ export const sites = [
 ]
 const smooth = (x) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x))
 export function height(x, z) {
+  if (z < -41 && Math.hypot(x - court.x, z - court.z) < 12.8) return court.y
+  return terrainHeight(x, z)
+}
+function terrainHeight(x, z) {
   const r = Math.hypot(x, z * 0.94) + 2 * sin(x * 0.39 + z * 0.08) + 1.6 * cos(z * 0.36)
   return (
     2.1 +
@@ -80,7 +86,8 @@ export function buildWorld(scene) {
   sun.shadow.bias = -0.00035
   sun.shadow.normalBias = 0.022
   sun.shadow.radius = 2
-  scene.add(new T.HemisphereLight(0xfffaff, 0xb9c6e9, 2.02), sun, sun.target)
+  const skyLight = new T.HemisphereLight(0xfffaff, 0xb9c6e9, 1.88)
+  scene.add(skyLight, sun, sun.target)
   const land = new T.PlaneGeometry(100, 100, 215, 215)
   land.rotateX(-pi / 2)
   const colors = [],
@@ -91,7 +98,7 @@ export function buildWorld(scene) {
   for (let i = 0; i < a.count; i++) {
     let x = a.getX(i),
       z = a.getZ(i),
-      y = height(x, z),
+      y = terrainHeight(x, z),
       d = road(x, z)
     a.setY(i, y)
     let l = clamp(
@@ -120,13 +127,13 @@ export function buildWorld(scene) {
     scene,
     new T.PlaneGeometry(430, 430),
     new T.ShaderMaterial({
-      uniforms: { time: { value: 0 } },
+      uniforms: { tint: { value: new T.Color() }, time: { value: 0 } },
       vertexShader: `varying vec3 v;void main(){v=(modelMatrix*vec4(position,1.)).xyz;gl_Position=projectionMatrix*viewMatrix*vec4(v,1.);}`,
-      fragmentShader: `varying vec3 v;uniform float time;void main(){
+      fragmentShader: `varying vec3 v;uniform float time;uniform vec3 tint;void main(){
  float d=distance(cameraPosition,v);float a=sin(1.1*v.x+v.z*7.+time)+cos(2.5*v.x-v.z*13.+time)+cos(v.x*.5+v.z*2.5);
  vec3 c=mix(vec3(.04,.83,.78),vec3(.016,.36,.75),smoothstep(15.,60.,d));
  c+=.04*a+smoothstep(2.57,3.,a)*.83;c=mix(c,vec3(.56,.83,1.),smoothstep(40.,165.,d));
- gl_FragColor=vec4(c,1.);
+ gl_FragColor=vec4(c*tint,1.);
  #include <colorspace_fragment>
  }`,
     }),
@@ -181,13 +188,10 @@ export function buildWorld(scene) {
     tube(p, 0x779452, 0, 0, 0, r * 0.86, r, 0.1 * r)
     return p
   }
-  let palace = island(-19, 14, -54, 12)
-  for (let i = 0; i < 14; i++) {
-    let x = range(-9, 9)
-    tower(palace, x, 0.1, range(-5, 5), range(0.62, 1.49), range(3, 10) * (1 - Math.abs(x) / 17))
-  }
-  tower(palace, 0, 0, -3, 2, 14)
-  tower(palace, -4, 0, -1, 1.29, 11)
+  island(court.x, 14, court.z, 12)
+  const citadel = makeCourt(scene, tower)
+  // Keep landmark placement stable when changing the tower set.
+  for (let i = 0; i < 56; i++) rand()
   for (let [x, z, y, r] of [
     [-43, -59, 23, 4],
     [1, -53, 19, 3],
@@ -308,6 +312,22 @@ export function buildWorld(scene) {
     if (road(x, z) > 2 || z > 23) continue
     ball(village, 0xe0c78d, x, height(x, z), z, range(0.12, 0.61), 0.052, range(0.08, 0.29), 1)
   }
+  // Set stones and little seams along the trail.
+  for (let i = 0; i < 230; i++) {
+    const z = 28 - i * 0.196,
+      x = path(z) + sin(i * 48) * 1.8
+    if (road(x, z) > 2.2) continue
+    ball(
+      village,
+      i % 3 ? 0xd8ab72 : 0xffeca1,
+      x,
+      height(x, z),
+      z,
+      0.039 + 0.066 * Math.abs(sin(i)),
+      0.027,
+      0.058,
+    )
+  }
   const ruins = bake(village)
   cull.push(tiles(ruins, 16))
   function tree(x, z, s, pink = false) {
@@ -346,7 +366,7 @@ export function buildWorld(scene) {
   }
   tree(8.7, 20, 1.57)
   tree(-10, 13.4, 1.13)
-  tree(10.6, 7, 1.14, true)
+  tree(12.2, 7, 1.14, true)
   tree(-5, 3, 0.82)
   tree(-9, 5, 1.22)
   tree(-10, -6, 1.57, true)
@@ -403,7 +423,7 @@ export function buildWorld(scene) {
       x = range(-11, 11)
       z = range(10, 30)
     }
-    let y = height(x, z),
+    let y = terrainHeight(x, z),
       d = road(x, z)
     if (y < 0.45 || d < 1.38 || Math.hypot(x, z) > 41) continue
     let s = range(0.1, 0.42) * clamp((d - 1.35) * 1.9, 0.18, 1) * (0.86 + 0.3 * sin(x * 1.61 + z))
@@ -487,9 +507,11 @@ export function buildWorld(scene) {
     }),
   )
   scene.add(dust)
+  const leaves = foliage(scene, forest, cull)
+  const weather = atmosphere(scene, dome, sun, skyLight, sea, mat, leaves)
   // Cut away objects that pass between the hero and the camera.
   const distance = { value: 6 }
-  for (let surface of [ruins, forest]) {
+  for (let surface of [ruins, forest, citadel]) {
     surface.material.onBeforeCompile = (s) => {
       s.uniforms.playerDepth = distance
       s.fragmentShader =
@@ -498,12 +520,23 @@ export function buildWorld(scene) {
           '#include <clipping_planes_fragment>',
           `
     #include <clipping_planes_fragment>
-    if(vViewPosition.z<playerDepth-.32 && length(vViewPosition.xy - vec2(0.,vViewPosition.z*.10))<vViewPosition.z*.29)discard;
+    if(vViewPosition.z<playerDepth-.33 && (vViewPosition.z<playerDepth*.68 || length(vViewPosition.xy - vec2(0.,vViewPosition.z*.10))<vViewPosition.z*.46))discard;
    `,
         )
     }
   }
-  return (t, camera, hero, fast = false) => {
+  leaves.onBeforeCompile = (s) => {
+    s.uniforms.playerDepth = distance
+    s.vertexShader =
+      'uniform float playerDepth;\n' +
+      s.vertexShader.replace(
+        '#include <project_vertex>',
+        `#include <project_vertex>
+     if(-mvPosition.z<playerDepth-.22)gl_Position=vec4(2.,2.,2.,1.);`,
+      )
+  }
+  return (t, camera, hero, fast = false, mood = 0) => {
+    weather(t, camera, mood, fast)
     distance.value = camera.position.distanceTo(V(hero.x, hero.y + 1.57, hero.z))
     cull.forEach((fn) => fn(hero, fast))
     dome.position.copy(camera.position)

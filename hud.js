@@ -1,7 +1,17 @@
+import { court, caches, springs } from './aster.js'
 import { party } from './hero.js'
 import { height, road, trees, sites } from './world.js'
 import { pi, tau, cos, sin, clamp } from './shapes.js'
 const icons = {
+  tonic:
+    '<path d="M15 2h14v5H15zM16 9h12v6a14 14 0 1 1-12 0z" fill="currentColor"/><circle cx="22" cy="28" r="11" fill="#db5262"/><path stroke="white" stroke-width="3" d="M22 21v14m-7-7h14"/>',
+  crystal:
+    '<path d="M22 2L38 20 22 42 6 20Z" fill="#34c8e1" stroke="#c4ffff" stroke-width="2"/><path d="M22 2L26 20 22 42 6 20Z" fill="#94efff"/>',
+  cache:
+    '<path d="M3 18h38v20H3zM3 16q0-10 8-10h22q8 0 8 10z" fill="#ae563b" stroke="#ffcf72" stroke-width="3"/><path d="M8 8h4v30H8zm24 0h4v30h-4zM16 16h12v10H16z" fill="#ffcc62"/>',
+  focus:
+    '<path fill="none" stroke="currentColor" stroke-width="3" d="M4 17V5h12M28 5h12v12M4 27v12h12M40 27v12H28"/><path d="M22 9l4 9 9 4-9 4-4 9-4-9-9-4 9-4z" fill="currentColor"/>',
+
   map: '<path d="M4 8l12-5 12 5 12-5v33l-12 5-12-5-12 5zM16 3v33M28 8v33" fill="#fff7de" stroke="#657392"/><path d="M26 22l5-12 4 12-4-2z" fill="#e08548"/>',
   book: '<path fill="currentColor" d="M2 8Q11 5 21 11V38Q10 32 2 35ZM42 8Q33 5 23 11V38Q34 32 42 35Z"/><path d="M8 4q8 0 14 5Q29 4 36 4M13 16v10M9 21h8" fill="none" stroke="currentColor" stroke-width="2"/><path fill="#71809b" d="M12 14l2 5 4 2-4 2-2 5-2-5-4-2 4-2zM29 17l8-3v2l-8 3zm0 6l8-3v2l-8 3z"/>',
   bag: '<path fill="currentColor" fill-rule="evenodd" d="M14 8Q14 1 22 1T30 8Q39 10 39 21V35Q39 41 33 41H11Q5 41 5 35V21Q5 10 14 8M18 8H26Q26 4 22 4T18 8M9 19Q22 27 35 19V16Q22 23 9 16M10 29H34V27H10Z"/><path d="M22 15l6 6-6 6-6-6Z" fill="#d69d46"/>',
@@ -29,15 +39,17 @@ const $ = (id) => document.getElementById(id)
 export function initHud() {
   $('hud').innerHTML = `
  <button id="map" data-key="m" title="Island map (M)"><canvas id="mini" width="340" height="340"></canvas><b>N</b></button>
+ <div id="compass"><canvas id="bearing" width="680" height="76"></canvas></div>
+ <div id="boss" hidden><span id="phase"></span><div><i id="bossLife"></i></div></div>
  <button id="quest" data-key="j">${icon('quest')}<div>Echoes of the Sky<span id="task"></span></div></button>
- <div id="menu">${[
+ <div id="menu"><button data-key="r" id="tonic" title="Use tonic (R)">${icon('tonic')}<b id="dose"></b></button>${[
    ['book', 'j', 'Quest journal'],
    ['bag', 'b', 'Inventory'],
    ['gear', 'escape', 'Settings'],
  ]
    .map(([n, k, l]) => '<button data-key="' + k + '" title="' + l + '">' + icon(n) + '</button>')
    .join('')}</div>
- <div id="party">${party.map((p, i) => `<button data-key="${i + 1}" style="--col:${p.color};--offset:${i * 50}%"><span>${p.name}</span><div class="portrait"><i>${icon(p.element.toLowerCase())}</i></div><kbd>${i + 1}</kbd></button>`).join('')}</div>
+ <div id="party">${party.map((p, i) => `<button aria-label="Switch to ${p.name}" data-key="${i + 1}" style="--col:${p.color};--offset:${i * 50}%"><span>${p.name}</span><div class="portrait"><i>${icon(p.element.toLowerCase())}</i></div><kbd>${i + 1}</kbd></button>`).join('')}</div>
  <div id="status"><div id="stats"><b id="level"></b><span id="hp"></span></div><div class="bar"><div id="life"></div></div><div id="stamina"></div></div>
  <button id="help" data-key="h">${icon('keys')}Controls</button>
  <div id="actions">${[
@@ -52,14 +64,54 @@ export function initHud() {
        `<button data-key="${k}" title="${name}" id="a${i}">${icon(n)}<b></b><kbd>${i === 2 ? '<em></em>' : k.toUpperCase()}</kbd></button>`,
    )
    .join('')}</div>
- <div id="stick"><i></i></div><div id="toast"></div>
+ <button id="aim" data-key="c" title="Focus target (C)">${icon('focus')}</button>
+ <div id="stick"><i></i></div><div id="toast" role="status"></div>
  <div id="marker">${icon('quest')}<span></span></div>
  <button id="use" data-key="f"><kbd>F</kbd> <span></span></button>
  <div id="hurt"></div>
- <div id="modal" hidden><div id="panel"><button id="close" title="Return to game">×</button><div id="content"></div></div></div>`
+ <div id="modal" role="dialog" aria-modal="true" aria-label="Game menu" hidden><div id="panel"><button id="close" title="Return to game">×</button><div id="content"></div></div></div>`
+}
+export function bearing(yaw, goal) {
+  const g = $('bearing').getContext('2d')
+  g.clearRect(0, 0, 680, 76)
+  g.save()
+  g.translate(340, 0)
+  const dir = (-yaw * 180) / pi
+  g.shadowBlur = 6
+  g.shadowColor = '#203968'
+  g.textAlign = 'center'
+  g.font = 'bold 26px Nunito'
+  for (let j = Math.floor(dir / 15) - 6; j < dir / 15 + 7; j++) {
+    let x = (j * 15 - dir) * 4.3
+    g.fillStyle = '#fffdf3'
+    if (j % 3 === 0) g.fillText(['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][(((j / 3) % 8) + 8) % 8], x, 31)
+    g.fillRect(x - 1, 43, 2, j % 3 === 0 ? 13 : 7)
+  }
+  g.fillStyle = '#fff9e0'
+  g.fillRect(-320, 42, 640, 1.5)
+  g.beginPath()
+  g.moveTo(-9, 68)
+  g.lineTo(9, 68)
+  g.lineTo(0, 52)
+  g.fill()
+  if (goal !== null) {
+    let x = ((Math.atan2(sin(yaw - goal), cos(yaw - goal)) * 180) / pi) * 4.3
+    g.translate(clamp(x, -300, 300), 43)
+    g.rotate(pi * 0.25)
+    g.fillStyle = '#ffba33'
+    g.strokeStyle = '#fff2ae'
+    g.lineWidth = 3
+    g.fillRect(-7, -7, 14, 14)
+    g.strokeRect(-7, -7, 14, 14)
+  }
+  g.restore()
 }
 let terrain
-export function map(canvas, x, z, yaw, scale, stage, loot, enemies) {
+export function map(canvas, player, yaw, scale, data, loot, enemies, arena) {
+  const stage = data.stage,
+    large = canvas.id === 'large'
+  const x = large ? 0 : player.x,
+    z = large ? -10 : player.z
   if (!terrain) {
     terrain = document.createElement('canvas')
     terrain.width = terrain.height = 600
@@ -106,14 +158,57 @@ export function map(canvas, x, z, yaw, scale, stage, loot, enemies) {
   g.scale(w / scale, w / scale)
   g.translate(-x, -z)
   g.drawImage(terrain, -50, -50, 100, 100)
+  for (let { x, z } of springs) {
+    g.lineWidth = large ? 0.62 : 0.81
+    for (let i of [0, 1]) {
+      g.beginPath()
+      g.moveTo(x - 1, z + i)
+      g.lineTo(x, z + i - 0.91)
+      g.lineTo(x + 1, z + i)
+      g.strokeStyle = '#216478'
+      g.stroke()
+      g.strokeStyle = 'white'
+      g.translate(0, -0.33)
+      g.stroke()
+      g.translate(0, 0.33)
+    }
+  }
+  g.strokeStyle = '#f9e9be'
+  g.lineWidth = 0.35
+  g.fillStyle = '#586998'
+  g.beginPath()
+  g.arc(court.x, court.z, 11, 0, tau)
+  g.fill()
+  g.stroke()
+  g.beginPath()
+  g.arc(court.x, court.z, 7.4, 0, tau)
+  g.stroke()
+  g.fillStyle = '#fff3bb'
+  for (let k = 0; k < 8; k++) {
+    const a = (k * pi) / 4
+    g.beginPath()
+    g.arc(court.x + 9 * cos(a), court.z + 9 * sin(a), 0.55, 0, tau)
+    g.fill()
+  }
+  if (large) {
+    g.strokeStyle = '#fff4bead'
+    g.setLineDash([1, 1.2])
+    g.beginPath()
+    g.moveTo(0, 26)
+    for (let s of sites) g.lineTo(s.x, s.z)
+    g.lineTo(court.x, court.z)
+    g.stroke()
+    g.setLineDash([])
+  }
+
   function mark(u, v, c, r, n = 0) {
     g.save()
     g.translate(u, v)
-    g.scale(scale / 170, scale / 170)
+    g.scale(scale / (large ? 204 : 170), scale / (large ? 204 : 170))
     g.rotate(pi / 4)
     g.fillStyle = c
     g.strokeStyle = '#fffce9'
-    g.lineWidth = 1.7
+    g.lineWidth = large ? 0.89 : 1.15
     g.beginPath()
     g.rect(-r, -r, 2 * r, 2 * r)
     g.fill()
@@ -132,9 +227,26 @@ export function map(canvas, x, z, yaw, scale, stage, loot, enemies) {
   sites.forEach((s, i) =>
     mark(s.x, s.z, i === stage ? '#ffbe37' : i < stage ? '#45efc9' : '#78849c', 4.9, scale > 80 ? i + 1 : 0),
   )
-  g.translate(x, z)
+  if (stage >= 3 && !arena && !data.clear) mark(sites[2].x, sites[2].z, '#ffd565', 5, large ? 3 : 0)
+  caches.forEach(({ x, z }, i) => {
+    if (!data.opened.includes(i)) mark(x, z, '#bc6635', 2.48)
+  })
+  if (large) {
+    g.font = 'bold 4.2px Alegreya,serif'
+    g.textAlign = 'center'
+    g.fillStyle = '#fff'
+    g.shadowColor = '#1d3753'
+    g.shadowBlur = 5
+    g.shadowOffsetY = 2
+    for (let s of [...sites, court]) {
+      const y = s === court ? s.z - 3 : s.z - 6.1
+      g.fillText(s.name, s.x, y)
+      g.fillText(s.name, s.x, y)
+    }
+  }
+  g.translate(player.x, player.z)
   g.rotate(-yaw)
-  g.scale(scale / 170, scale / 170)
+  g.scale(scale / (large ? 280 : 170), scale / (large ? 280 : 170))
   g.beginPath()
   g.moveTo(0, -12)
   g.lineTo(8, 8)

@@ -1,12 +1,12 @@
 {
   "name": "starfall",
   "version": "1.0.0",
-  "description": "",
-  "main": "index.js",
+  "description": "Explore the Isles of Aster in an original 3D browser action RPG",
   "scripts": {
     "test": "node check.mjs",
     "build": "node build.mjs",
-    "start": "python3 -m http.server 3000 --bind 0.0.0.0 --directory dist"
+    "start": "python3 -m http.server 3000 --bind 0.0.0.0 --directory dist",
+    "prestart": "npm run build"
   },
   "keywords": [],
   "author": "",

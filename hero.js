@@ -272,11 +272,15 @@ export function makeHero(scene, index) {
   bake(wings)
   return {
     root,
-    animate(t, speed, air, attack, glide) {
+    animate(t, speed, air, attack, glide, chain, dash) {
+      const sweep = chain === 1 ? -1 : 1,
+        torque = attack ? sweep * Math.cos(attack * pi) * 0.52 : 0
+      body.rotation.y = -torque
+      wings.rotation.z = sin(t * 3) * 0.045
       let stride = sin(t * 12) * speed,
         bob = 0.017 * sin(t * 3) + speed * 0.068 * Math.abs(cos(t * 12))
       body.position.y = 0.96 + bob
-      body.rotation.x = -speed * 0.19 - (glide ? 0.37 : 0)
+      body.rotation.x = -speed * 0.19 - (glide ? 0.37 : dash > 0 ? 0.46 : 0)
       chest.rotation.y = 0.12 * stride
       head.rotation.y = 0.066 * sin(t * 1.43)
       pony.rotation.x = -0.22 - speed * 0.46 + 0.086 * cos(t * 3)
@@ -291,8 +295,12 @@ export function makeHero(scene, index) {
         arm.rotation.x = -stride * 0.66 * k
         elbow.rotation.x = 0.14 + speed * 0.51
         if (attack && k === 1) {
-          arm.rotation.z = sin(pi * attack) * 1.1
-          arm.rotation.x = 2.5 - attack * 2.3
+          arm.rotation.z = 0.24
+          arm.rotation.x = 1.12 + 0.4 * sin(attack * pi)
+          arm.rotation.y = -torque * 1.7
+          elbow.rotation.x = 0.29
+        } else {
+          arm.rotation.y = 0
         }
       }
       tails.forEach((o, i) => {
@@ -300,8 +308,12 @@ export function makeHero(scene, index) {
         o.rotation.z = 0.14 * sin(t * 3.5 + i) + 0.05
       })
       if (attack) {
-        blade.position.set(0.31, 1.09, -0.44)
-        blade.rotation.set(pi / 2 + 0.68 * cos(attack * pi), 2.3 * (attack - 0.58), 0, 'YXZ')
+        const grip = arms[1].elbow
+        blade.rotation.set(pi / 2 + cos(attack * pi) * (chain === 2 ? 0.92 : 0.42), -torque * 2.87, 0, 'YXZ')
+        blade.position.set(0.022, -0.309, -0.052)
+        for (let node = grip; node !== root; node = node.parent)
+          blade.position.applyQuaternion(node.quaternion).add(node.position)
+        blade.position.add(V(0, -0.204, 0).applyQuaternion(blade.quaternion))
       } else {
         blade.position.set(0.31, 1.38 + bob, 0.29)
         blade.rotation.set(-0.21, 0.08, -0.72)

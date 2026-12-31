@@ -6,7 +6,7 @@ const bundle = await build({
   bundle: true,
   write: false,
   minify: true,
-  loader: { '.webp': 'dataurl' },
+  loader: { '.webp': 'dataurl', '.mp3': 'dataurl' },
   legalComments: 'inline',
 })
 const page = src

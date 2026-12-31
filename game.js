@@ -1,3 +1,7 @@
+import song from './assets/aster.mp3'
+import { court, treasure, sentinel, windCurrents, springs } from './aster.js'
+import { makeGuide } from './atmosphere.js'
+import { impactZone, enchantments } from './combat.js'
 import * as T from 'three'
 import {
   V,
@@ -6,21 +10,17 @@ import {
   tau,
   sin,
   cos,
-  rand,
   range,
-  pick,
   group,
-  box,
   ball,
   rod,
   tube,
   mesh,
-  loft,
   bake,
   lit,
   glow,
 } from './shapes.js'
-import { height, road, trees, blocks, sites, buildWorld } from './world.js'
+import { height, blocks, sites, buildWorld } from './world.js'
 import { makeHero, party } from './hero.js'
 const $ = (s) => document.getElementById(s)
 const scene = new T.Scene(),
@@ -54,19 +54,30 @@ let time = 0,
   yaw = camera.aspect < 0.85 ? 0.096 : 0,
   pitch = 0.105,
   zoom = 5.6,
-  active = 0
+  active = 0,
+  arena = false,
+  trial = false,
+  cameraLift = 0,
+  focused = false,
+  recenter = false,
+  queued = null,
+  lastBasic = -10,
+  dodgeTime = 0
 function view() {
-  const dist = zoom * Math.max(1, Math.min(1.45, 1 / camera.aspect))
+  const dist = (zoom + cameraLift * 1.45) * Math.max(1, Math.min(1.45, 1 / camera.aspect))
   camera.position.set(
-    player.x + sin(yaw) * cos(pitch) * dist,
-    player.y + 1.57 + sin(pitch) * dist,
-    player.z + cos(yaw) * cos(pitch) * dist,
+    player.x + sin(yaw) * cos(pitch + cameraLift * 0.19) * dist,
+    player.y + 1.57 + sin(pitch + cameraLift * 0.19) * dist,
+    player.z + cos(yaw) * cos(pitch + cameraLift * 0.19) * dist,
   )
-  camera.position.y = Math.max(camera.position.y, height(camera.position.x, camera.position.z) + 0.48)
+  camera.position.y = Math.max(
+    camera.position.y,
+    (arena ? court.y : height(camera.position.x, camera.position.z)) + 0.48,
+  )
   camera.lookAt(player.x, player.y + 1.57, player.z)
   camera.updateMatrixWorld()
 }
-import { initHud, map, icon } from './hud.js'
+import { initHud, map, icon, bearing } from './hud.js'
 initHud()
 const hud = $('hud'),
   keys = new Set(),
@@ -75,15 +86,48 @@ const hud = $('hud'),
   fx = [],
   shrines = [],
   saveKey = 'starfall-v1'
-const initial = { stage: 0, collected: [], heals: 3, crystals: 0, power: 0, sound: true, quality: true }
+const initial = {
+  music: true,
+  mood: 0,
+  guide: true,
+  shake: true,
+  opened: [],
+  clear: false,
+  stage: 0,
+  collected: [],
+  heals: 3,
+  crystals: 0,
+  power: 0,
+  sound: true,
+  quality: true,
+}
 let data = { ...initial }
 try {
-  Object.assign(data, JSON.parse(localStorage.getItem(saveKey)))
+  const persisted = JSON.parse(localStorage.getItem(saveKey))
+  if (persisted && Number.isInteger(persisted.stage) && persisted.stage >= 0 && persisted.stage <= 3) {
+    for (const k of Object.keys(initial)) {
+      const v = persisted[k]
+      if (Array.isArray(initial[k]) ? Array.isArray(v) : typeof initial[k] === typeof v) data[k] = v
+    }
+    if (![0, 1, 2].includes(data.mood)) data.mood = 0
+  }
 } catch {}
 function save() {
   try {
     localStorage.setItem(saveKey, JSON.stringify(data))
   } catch {}
+}
+const currents = windCurrents(scene, height),
+  chests = treasure(scene, height),
+  guide = makeGuide(scene),
+  effects = enchantments(scene)
+const music = new Audio(song)
+music.loop = true
+music.volume = 0.43
+function syncMusic() {
+  if (data.music && !document.hidden) {
+    if (music.paused) music.play().catch(() => {})
+  } else music.pause()
 }
 let audio
 function sfx(f, end, duration = 0.18, type = 'sine', gain = 0.055) {
@@ -101,6 +145,7 @@ function sfx(f, end, duration = 0.18, type = 'sine', gain = 0.055) {
   a.stop(t + duration)
 }
 function enableAudio() {
+  syncMusic()
   if (window.AudioContext && data.sound) {
     audio ??= new AudioContext()
     if (audio.state === 'suspended') audio.resume()
@@ -140,7 +185,7 @@ let hp = maxHp(),
   flash = 0,
   stickX = 0,
   stickY = 0,
-  hold = false,
+  hold = null,
   focus = null
 const cd = party.map(() => [0, 0])
 function toast(msg) {
@@ -159,7 +204,10 @@ function floating(p, msg, color, offset = 2) {
 }
 function ring(p, c, r, life = 0.46, mode = 'pulse') {
   const g = group(scene, p.x, p.y + (mode === 'slash' ? 0.9 : 0.19), p.z)
-  if (mode === 'slash') g.rotation.z = range(-0.51, 0.51)
+  if (mode === 'slash') {
+    g.rotation.z = chain === 2 ? 0.5 : chain === 0 ? 0.24 : -0.26
+    g.rotation.y = angle - 0.39
+  }
   const a = mesh(
     g,
     new T.RingGeometry(
@@ -200,7 +248,8 @@ function updateFx() {
     }
     const s = r * (0.18 + 0.82 * (1 - (1 - t) ** 3))
     g.scale.set(s, 1 + t * 2, s)
-    g.rotation.y = t * 2
+    if (mode === 'slash') g.rotation.y = angle - 0.39 + (chain === 1 ? -1 : 1) * (t - 0.5) * 1.45
+    else g.rotation.y = t * 2
     a.material.opacity = 1 - t
     g.children.forEach((o, k) => {
       if (k) o.position.y = t * (k % 3) * 0.34
@@ -213,7 +262,7 @@ for (let [i, s] of sites.entries()) {
   let crystal = mesh(g, new T.OctahedronGeometry(0.59), 0xffb235)
   crystal.material = crystal.material.clone()
   crystal.scale.y = 1.85
-  let halo = mesh(g, new T.TorusGeometry(1.04, 0.054, 6, 8), 0xffce62)
+  mesh(g, new T.TorusGeometry(1.04, 0.054, 6, 8), 0xffce62)
   for (let k of [-1, 1]) ball(g, 0xffe3a1, k * 1.04, 0, 0, 0.17, 0.34, 0.14)
   const light = glow(p, 0xffd543, 0, 2, 0, 5)
   let beam = tube(
@@ -265,51 +314,52 @@ for (let [i, [x, z]] of [
 function spawn(i) {
   for (let e of foes) {
     e.label.remove()
-    scene.remove(e.root, e.warning)
+    e.zones.forEach((z) => z.dispose())
+    scene.remove(e.root)
+    e.g.traverse((o) => {
+      if (o.isMesh && o.geometry.attributes.color) {
+        o.geometry.dispose()
+        o.material.dispose()
+      }
+    })
   }
   foes.length = 0
-  if (i === 3) return
-  const s = sites[i]
-  for (let n = 0; n < i + 2; n++) {
+  if (i === 3 && !arena) return
+  const s = arena ? court : sites[i]
+  for (let n = 0; n < (arena ? 1 : i + 2); n++) {
     const boss = i === 2 && n === 0,
+      ranged = !boss && i > 0 && n === 1,
       sz = boss ? 1.62 : 0.89
     const root = group(scene, s.x + cos(n * 2 + 1) * 3.2, 0, s.z + sin(n * 2 + 1) * 3.2),
       g = group(root)
-    let purple = boss ? 0x902846 : 0x624494,
-      armor = boss ? 0xffc44d : 0xaf86fd
-    ball(g, purple, 0, 0.63, 0, 0.82, 0.66, 0.73, 2)
-    for (let k of [-1, 1]) {
-      ball(g, 0x26203e, k * 0.197, 0.68, 0.62, 0.221, 0.196, 0.107, 1)
-      ball(g, 0xffca55, k * 0.19, 0.68, 0.719, 0.057, 0.095, 0.018, 1).rotation.z = 0.22 * k
-      rod(g, armor, [k * 0.35, 1, 0], [k * 0.64, 1.58, 0], 0.225, 0.005)
-      ball(g, armor, k * 0.697, 0.525, 0, 0.234, 0.26, 0.285, 1)
+    let animate
+    if (arena) {
+      root.position.set(court.x, court.y, court.z - 2.6)
+      animate = sentinel(g)
+    } else {
+      let purple = ranged ? 0x226890 : boss ? 0x902846 : 0x624494,
+        armor = ranged ? 0x5fffee : boss ? 0xffc44d : 0xaf86fd
+      ball(g, purple, 0, 0.63, 0, 0.82, 0.66, 0.73, 2)
+      for (let k of [-1, 1]) {
+        ball(g, 0x26203e, k * 0.197, 0.68, 0.62, 0.221, 0.196, 0.107, 1)
+        ball(g, 0xffca55, k * 0.19, 0.68, 0.719, 0.057, 0.095, 0.018, 1).rotation.z = 0.22 * k
+        rod(g, armor, [k * 0.35, 1, 0], [k * 0.64, 1.58, 0], 0.225, 0.005)
+        ball(g, armor, k * 0.697, 0.525, 0, 0.234, 0.26, 0.285, 1)
+      }
+      ball(g, armor, 0, 1.09, 0.53, 0.17, 0.244, 0.105)
+      if (boss)
+        for (let k = -1; k <= 1; k++)
+          rod(g, 0xffb625, [k * 0.184, 1.2, 0.32], [k * 0.304, 1.78, 0.35], 0.153, 0.003)
+      bake(g)
+      g.scale.setScalar(sz)
     }
-    ball(g, armor, 0, 1.09, 0.53, 0.17, 0.244, 0.105)
-    if (boss)
-      for (let k = -1; k <= 1; k++)
-        rod(g, 0xffb625, [k * 0.184, 1.2, 0.32], [k * 0.304, 1.78, 0.35], 0.153, 0.003)
-    bake(g)
-    g.scale.setScalar(sz)
-    const warning = mesh(
-      scene,
-      new T.RingGeometry(0.72, 1, 36),
-      new T.MeshBasicMaterial({
-        color: 0xff352e,
-        transparent: true,
-        opacity: 0.65,
-        side: T.DoubleSide,
-        depthWrite: false,
-      }),
-    )
-    warning.rotation.x = -pi / 2
-    warning.visible = false
-    warning.castShadow = false
+    const zones = Array.from({ length: arena ? 3 : 1 }, () => impactZone(scene))
     let label = document.createElement('div')
     label.className = 'enemy'
     hud.append(label)
     label.innerHTML = '<span>' + (boss ? 'Crown Warden' : 'Lv. ' + (i + 1)) + '</span><div><i></i></div>'
     label.hidden = true
-    const life = boss ? 1250 : 250 + i * 88
+    const life = arena ? (trial ? 5100 : 3600) : boss ? 1580 : 315 + i * 115
     foes.push({
       root,
       g,
@@ -318,9 +368,14 @@ function spawn(i) {
       max: life,
       boss,
       sz,
-      warning,
+      zones,
+      animate,
+      ranged,
+      cycle: 0,
+      rage: false,
+      charge: 0,
       label,
-      recover: n * 0.34,
+      recover: arena ? 1.3 : n * 0.34,
       wind: 0,
       chill: 0,
       element: -1,
@@ -328,7 +383,51 @@ function spawn(i) {
     })
   }
 }
+function warp(place, enter = false) {
+  arena = enter
+  focused = enter
+  queued = null
+  recenter = false
+  run = 0
+  dodgeTime = 0
+  cameraLift = 0
+  nextMap = 0
+  clearCombat()
+  player.set(place.x, 0, place.z + (arena ? 7.4 : place === start ? 0 : 2.32))
+  player.y = height(player.x, player.z)
+  const target = arena ? court : sites[data.stage] || sites[2]
+  yaw = angle = place === start ? 0 : Math.atan2(player.x - target.x, player.z - target.z)
+  pitch = arena ? 0.21 : 0.105
+  models.forEach((m) => (m.root.rotation.y = angle))
+  air = glide = false
+  vy = dash = strike = lock = 0
+  focus = null
+  stamina = 1
+  inv = 1.2
+  cd.forEach((c) => c.fill(0))
+  if (hp <= 0 || enter) hp = maxHp()
+  spawn(data.stage)
+  ring(player, 0xffeea8, 3.8)
+}
+function clearCombat() {
+  effects.clear()
+  fx.forEach(({ g, a }) => {
+    scene.remove(g)
+    a.geometry.dispose()
+    a.material.dispose()
+  })
+  fx.length = 0
+  hud.querySelectorAll('.number').forEach((n) => n.remove())
+}
+const start = { x: 0, z: 26, name: 'Dawn Meadow' }
 function resumePoint() {
+  focused = false
+  queued = null
+  dodgeTime = 0
+  if (arena) {
+    warp(court, true)
+    return
+  }
   const s = sites[data.stage - 1]
   player.set(s ? s.x : 0, 0, s ? s.z + 2 : 26)
   player.y = height(player.x, player.z)
@@ -348,7 +447,12 @@ if (data.stage) resumePoint()
 else spawn(0)
 function switchHero(i, silent = false) {
   if (i === active && !silent) return
-  if (!silent) strike = 0
+  if (!silent) {
+    strike = 0
+    lock = 0
+    queued = null
+    models[i].root.rotation.y = models[active].root.rotation.y
+  }
   active = i
   models.forEach((m, n) => {
     m.root.visible = i === n
@@ -361,11 +465,17 @@ function switchHero(i, silent = false) {
   if (!silent) {
     sfx(460, 900)
     ring(player, party[i].color, 1.53)
+    effects.cast(player, i, 15, 1)
   }
 }
 switchHero(0, true)
 function attack(kind) {
-  if (lock > 0 || cd[active][kind] > 0 || paused) return
+  if (paused || cd[active][kind] > 0) return
+  if (lock > 0) {
+    if (kind !== 2 && lock < 0.42) queued = kind
+    return
+  }
+  queued = null
   const basic = kind === 2,
     burst = kind === 0,
     c = party[active].color
@@ -373,7 +483,8 @@ function attack(kind) {
   lock = basic ? 0.32 : burst ? 0.68 : 0.41
   strike = 0.32
   if (basic) {
-    chain = (chain + 1) % 3
+    chain = time - lastBasic > 0.72 ? 0 : (chain + 1) % 3
+    lastBasic = time
     sfx(360, 56, 0.17, 'triangle', 0.086)
   } else {
     sfx(burst ? 68 : 510, burst ? 610 : 72, 0.7, 'triangle', 0.14)
@@ -385,14 +496,18 @@ function attack(kind) {
     .sort((a, b) => dist(a.p) - dist(b.p))
   if (targets.length) angle = Math.atan2(player.x - targets[0].p.x, player.z - targets[0].p.z)
   ring(player, basic ? '#fff0bc' : c, r, basic ? 0.28 : 0.61, basic ? 'slash' : 'pulse')
+  if (!basic) {
+    effects.cast(player, active, burst ? 90 : 42, r * 0.75)
+    if (burst) toast(party[active].burst)
+  }
   if (burst) {
     ring(player, '#fff6ce', r * 0.74, 0.83)
     shake = 0.14
   }
   if (!basic && active === 2) {
-    let h = burst ? 430 : 135
+    let h = Math.min(maxHp() - hp, burst ? 430 : 135)
     hp = Math.min(maxHp(), hp + h)
-    floating(player, '+' + h, c)
+    if (h) floating(player, '+' + h, c)
   }
   for (let e of targets) {
     let hit = Math.round(
@@ -409,87 +524,141 @@ function attack(kind) {
         e.mark = 6
         e.element = active
       }
+      if (active === 0) hit = Math.round(hit * 1.29)
+      if (active === 2 && !e.animate && e.wind <= 0 && dist(e.p) > 2) {
+        const v = player.clone().sub(e.p)
+        v.y = 0
+        e.p.addScaledVector(v.normalize(), Math.min(2.5, dist(e.p) - 1.7))
+      }
       if (active === 1) e.chill = burst ? 4 : 2.4
     }
+    if (e.animate && !e.rage && e.hp - hit <= e.max * 0.5) {
+      hit = e.hp - e.max * 0.5
+      e.rage = true
+      e.chill = e.wind = 0
+      e.recover = 0.25
+      e.zones.forEach((z) => (z.root.visible = false))
+      ring(e.p, 0xff3d48, 8)
+      toast('Eclipse  ·  Dodge the falling stars')
+    }
     e.hp -= hit
+    effects.cast(e.p, basic ? 3 : active, basic ? 8 : 22, basic ? 0.83 : 1.44)
+    if (basic && chain === 2 && !e.animate) e.recover = Math.max(e.recover, 0.45)
     shake = Math.max(shake, 0.052)
     floating(e.p, hit, basic ? 'white' : c)
-    e.g.rotation.z = 0.24
+    e.g.rotation.z = e.animate ? 0.095 : 0.24
+    if (e.animate) e.chill = Math.min(0.65, e.chill)
     if (e.hp <= 0) {
+      e.hp = 0
       ring(e.p, 0xf0cbff, 1.55)
       e.label.hidden = true
-      e.root.visible = e.warning.visible = false
+      e.root.visible = false
+      e.zones.forEach((z) => (z.root.visible = false))
+      if (arena) {
+        data.clear = true
+        save()
+        openPanel('win')
+      }
       sfx(720, 193, 0.42)
     }
   }
 }
+function hurt(e, zone) {
+  let p = zone.root.position
+  ring(p, 0xff5045, zone.radius, 0.33)
+  effects.cast(p, 0, 18, zone.radius)
+  if (dist(p) > zone.radius || player.y - p.y > 1.26) return
+  if (inv > 0) {
+    if (dodgeTime > 0) {
+      dodgeTime = 0
+      cd[active][1] = 0
+      stamina = 1
+      toast('Perfect dodge  ·  Skill ready')
+      effects.cast(player, 3, 38, 2.4)
+      sfx(290, 1280, 0.42)
+    }
+    return
+  }
+  let damage = e.animate ? (e.rage ? 325 : 260) : e.boss ? 238 : 92 + data.stage * 18
+  hp = Math.max(0, hp - damage)
+  inv = 0.69
+  shake = 0.17
+  flash = 0.7
+  floating(player, '−' + damage, '#ff987a')
+  sfx(151, 33, 0.33, 'triangle', 0.14)
+  if (hp === 0) openPanel('down')
+}
+function charge(e) {
+  let ranged = e.ranged || (e.animate && (e.cycle++ % 3 !== 1 || dist(e.p) > 4.6))
+  e.wind = e.charge = e.rage ? 0.78 : e.animate ? 1.16 : 0.93
+  if (!ranged) e.zones[0].aim(e.p.x, e.p.z, e.animate ? 5 : e.boss ? 3.76 : 2.65, false)
+  else {
+    const a = time * 2
+    for (let i = 0; i < (e.rage ? 3 : 1); i++) {
+      const k = i === 1 ? 1 : i === 2 ? -1 : 0
+      e.zones[i].aim(player.x + cos(a) * k * 3.82, player.z + sin(a) * k * 3.82, e.animate ? 2.23 : 1.8, true)
+    }
+  }
+  if (e.animate) sfx(150, 361, e.charge, 'triangle', 0.09)
+}
 function enemyStep(e, dt) {
   if (e.hp <= 0) return
-  let d = dist(e.p),
-    r = e.boss ? 3.7 : 2.58
+  let d = dist(e.p)
   e.recover -= dt
   e.chill -= dt
   e.mark -= dt
   e.g.rotation.z *= Math.exp(-12 * dt)
   e.root.rotation.y = Math.atan2(player.x - e.p.x, player.z - e.p.z)
-  e.g.position.y = 0.075 + 0.138 * Math.abs(sin(time * 3))
+  e.g.position.y = e.animate
+    ? 0.15 + 0.11 * sin(time * 2)
+    : 0.075 + 0.138 * Math.abs(sin(time * 3)) + (e.ranged ? 0.55 : 0)
+  e.animate?.(time, e.wind > 0, e.rage)
   if (e.chill <= 0) {
     if (e.wind > 0) {
       e.wind -= dt
-      e.warning.material.opacity = 0.46 + 0.3 * sin(time * 24)
-      if (e.wind <= 0) {
-        e.warning.visible = false
-        ring(e.p, 0xff5045, r, 0.28)
-        e.recover = 1.72
-        if (d < r && inv <= 0 && player.y - e.p.y < 1.5) {
-          let damage = e.boss ? 260 : 92 + data.stage * 18
-          hp = Math.max(0, hp - damage)
-          inv = 0.67
-          shake = 0.17
-          flash = 0.7
-          floating(player, '−' + damage, '#ff987a')
-          sfx(151, 33, 0.33, 'triangle', 0.14)
-          if (hp === 0) openPanel('down')
+      for (let zone of e.zones)
+        if (zone.root.visible) {
+          zone.charge(1 - e.wind / e.charge)
+          if (e.wind <= 0) {
+            zone.root.visible = false
+            hurt(e, zone)
+          }
         }
-      }
-    } else if (d < 11) {
-      if (d > r * 0.67) {
-        let a = e.root.rotation.y
-        e.p.x += sin(a) * dt * 1.87
-        e.p.z += cos(a) * dt * 1.87
+      if (e.wind <= 0) e.recover = e.rage ? 0.74 : e.animate ? 1.15 : 1.7
+    } else if (d < (arena ? 30 : 12)) {
+      let reach = e.animate ? 3 : e.ranged ? 7 : e.boss ? 2.5 : 1.74
+      if (e.recover <= 0 && (d <= reach || e.animate || e.ranged)) charge(e)
+      else if (d > reach) {
+        let a = e.root.rotation.y,
+          speed = e.rage ? 2.66 : 1.94
+        e.p.x += sin(a) * dt * speed
+        e.p.z += cos(a) * dt * speed
         for (let f of foes)
           if (f !== e && f.hp > 0) {
             let v = e.p.clone().sub(f.p)
             v.y = 0
-            if (v.length() < 1.55) e.p.addScaledVector(v.normalize(), dt * 1.35)
+            if (v.length() < 1.68) e.p.addScaledVector(v.normalize(), dt * 1.35)
           }
-      } else if (e.recover <= 0) {
-        e.wind = 0.91
-        e.warning.visible = true
-        e.warning.position.copy(e.p)
-        e.warning.position.y += 0.14
-        e.warning.scale.setScalar(r)
-        const { x, z } = e.p
-        e.warning.quaternion.setFromUnitVectors(
-          V(0, 0, 1),
-          V(height(x - 1, z) - height(x + 1, z), 2, height(x, z - 1) - height(x, z + 1)).normalize(),
-        )
       }
     }
   }
-  const site = sites[data.stage]
-  if (Math.hypot(e.p.x - site.x, e.p.z - site.z) > 10) {
+  const site = arena ? court : sites[data.stage],
+    bound = arena ? 8 : 9.4
+  if (Math.hypot(e.p.x - site.x, e.p.z - site.z) > bound) {
     const a = Math.atan2(e.p.x - site.x, e.p.z - site.z)
-    e.p.x = site.x + 10 * sin(a)
-    e.p.z = site.z + 10 * cos(a)
+    e.p.x = site.x + bound * sin(a)
+    e.p.z = site.z + bound * cos(a)
   }
-  e.p.y = height(e.p.x, e.p.z)
-  e.g.scale.y = e.sz * (e.wind > 0 ? 0.72 : 1 + 0.04 * sin(time * 5))
-  if (d < 12) {
+  e.p.y = Math.max(0.15, height(e.p.x, e.p.z))
+  if (!arena) {
+    e.g.scale.y = e.sz * (e.wind > 0 ? 0.72 : 1 + 0.04 * sin(time * 5))
+    e.g.children[0].material.emissive.set(e.chill > 0 ? 0x1597ca : e.wind > 0 ? 0x7c1c19 : 0)
+  }
+  if (!arena && d < 13) {
     e.label.querySelector('i').style.width = (e.hp / e.max) * 100 + '%'
     let l = e.label.firstChild
     l.textContent =
-      (e.boss ? 'Crown Warden' : 'Lv. ' + (data.stage + 1)) +
+      (e.boss ? 'Crown Warden' : e.ranged ? 'Starcaller' : 'Lv. ' + (data.stage + 1)) +
       (e.mark > 0 ? ' · ' + party[e.element].element : '')
     l.style.color = e.mark > 0 ? party[e.element].color : 'white'
     screen(e.label, e.p, e.sz * 1.77 + 0.44)
@@ -497,7 +666,31 @@ function enemyStep(e, dt) {
 }
 function interact() {
   if (!focus) return
-  if (focus.type === 'loot') {
+  if (focus.type === 'current') {
+    vy = 16.5
+    air = glide = true
+    stamina = 1
+    angle = yaw
+    focus = null
+    sfx(112, 870, 0.72, 'triangle')
+    effects.cast(player, 2, 25, 1.42)
+    toast('Gliding  ·  Jump again to land')
+    return
+  }
+  if (focus.type === 'gate') {
+    trial = data.clear
+    warp(court, true)
+    toast(trial ? 'Sun Court  ·  Rematch' : 'Sun Court  ·  The last guardian')
+    return
+  }
+  if (focus.type === 'cache') {
+    data.opened.push(focus.obj.id)
+    data.heals++
+    data.crystals += 2
+    effects.cast(focus.obj.position, 3, 45, 1.6)
+    sfx(415, 1350, 0.52)
+    toast('Sky crystals +2  ·  Tonic +1')
+  } else if (focus.type === 'loot') {
     const o = focus.obj
     o.visible = false
     data.collected.push(o.userData.i)
@@ -513,7 +706,7 @@ function interact() {
     sfx(258, 1099, 0.83)
     ring(player, 0xffe17b, 6, 0.9)
     spawn(data.stage)
-    if (data.stage === 3) openPanel('win')
+    if (data.stage === 3) toast('Sun Court unlocked  ·  Enter the portal')
     else {
       toast('Shrine awakened  ·  Level ' + (data.stage + 1))
       const s = sites[data.stage]
@@ -527,18 +720,27 @@ function clearInput() {
   drag = null
   joy = null
   keys.clear()
-  hold = false
+  hold = null
   stickX = stickY = 0
   $('stick').firstChild.style.transform = ''
 }
 function closePanel() {
   if (hp <= 0) return
+  if (paused === 'win') {
+    warp(sites[2])
+    trial = false
+  }
   paused = ''
+  syncMusic()
   $('modal').hidden = true
+  for (const n of hud.children) if (n !== $('modal')) n.inert = false
   clearInput()
 }
 function heal() {
-  if (!data.heals || hp === maxHp()) return
+  if (!data.heals || hp === maxHp()) {
+    if (!paused) toast(!data.heals ? 'No tonics left' : 'Health is full')
+    return
+  }
   hp = Math.min(maxHp(), hp + 450)
   data.heals--
   save()
@@ -550,26 +752,41 @@ function openPanel(id) {
   clearInput()
   paused = id
   $('modal').hidden = false
-  $('close').hidden = id === 'down'
+  for (const n of hud.children) if (n !== $('modal')) n.inert = true
+  $('close').hidden = id === 'down' || id === 'win'
   const btn = (id, title, disabled = false) =>
     '<button id="' + id + '" ' + (disabled ? 'disabled' : '') + '>' + title + '</button>'
   const row = (a, b) => '<div class="row"><span>' + a + '</span><span>' + b + '</span></div>'
   const heading = (t) => '<h2>' + t + '</h2>'
+  const inFight = arena || foes.some((e) => e.hp > 0 && dist(e.p) < 10)
+  const travel = [start, ...sites.slice(0, data.stage)]
+  $('panel').className = id === 'm' ? 'atlas' : ''
   let html = ''
   if (id === 'down' || id === 'win') {
     html =
       id === 'down'
         ? heading('The party has fallen') +
-          '<p>Return with full health to your last awakened shrine. Your items and upgrades are safe.</p>' +
-          btn('retry', 'Try again')
-        : heading('The skies awaken') +
-          '<p>You restored all three shrines and lifted the curse of the Crown Warden. The Isles of Aster are safe again.</p>' +
-          btn('return', 'Keep exploring') +
-          btn('reset', 'New journey')
+          (arena
+            ? '<p>Challenge the Sunkeeper again with full health, or return to Sunwatch to explore and upgrade your weapons.</p>'
+            : '<p>Return to your last checkpoint with full health. Your items and upgrades are safe.</p>') +
+          btn('retry', 'Try again') +
+          (arena ? btn('leave', 'Return to Sunwatch') : '')
+        : heading(trial ? 'Trial complete' : 'The skies awaken') +
+          '<div class="seal">' +
+          icon('star') +
+          '</div><p>The Sunkeeper lowers its guard. Light pours through the citadel, and the three shrines answer from below.</p>' +
+          row('Treasure found', data.opened.length + ' / ' + caches.length) +
+          row('Crystals gathered', data.collected.length + ' / ' + loot.length) +
+          '<p>Visit the Sunwatch portal to challenge a stronger Sunkeeper.</p>' +
+          btn('leave', 'Return to Aster') +
+          btn('again', 'Rematch')
   } else if (id === 'm') {
     html =
       heading('Isles of Aster') +
-      '<canvas id="large" width="680" height="680"></canvas><p>Gold marks the current shrine. Cyan crystals can upgrade your weapons.</p>'
+      '<div class="mapgrid"><canvas id="large" width="820" height="820"></canvas><section><h3>Fast travel</h3>' +
+      (inFight ? '<p>Unavailable in combat.</p>' : '') +
+      travel.map((s, i) => btn('travel' + i, s.name, inFight)).join('') +
+      '<h3>Map key</h3><p class="legend"><span>◆</span>  Objective<br><span>◆</span>  Sky crystal<br><span>◆</span>  Treasure chest<br><span>◆</span>  Guardian<br>↟  Wind current</p></section></div>'
   } else if (id === 'h') {
     html =
       heading('Controls') +
@@ -582,6 +799,7 @@ function openPanel(id) {
         ['Switch hero', '1  2  3'],
         ['Jump  /  glide', 'Space  /  twice'],
         ['Dodge', 'Shift'],
+        ['Focus target', 'C  /  crosshair'],
         ['Collect  /  awaken', 'F'],
         ['Map  /  bag  /  tonic', 'M  /  B  /  R'],
         ['Journal  /  pause', 'T  /  Esc'],
@@ -592,25 +810,59 @@ function openPanel(id) {
   } else if (id === 'j') {
     html =
       heading('Echoes of the Sky') +
-      '<p>Awaken the three shrines of Aster. Defeat each group of guardians, then approach the golden crystal and press F.</p>' +
+      '<p>' +
+      (data.clear
+        ? 'The Sun Court is free. Return to Sunwatch for a harder rematch.'
+        : arena
+          ? 'Defeat the Sunkeeper. Sidestep marked strikes or dodge just before impact to refresh your skill.'
+          : data.stage === 3
+            ? 'Approach the Sunwatch shrine and use the portal to reach the Sun Court.'
+            : 'Defeat the guardians at each shrine, then approach the golden crystal and awaken it.') +
+      '</p>' +
       sites
         .map((s, i) =>
           row(i + 1 + ' · ' + s.name, i < data.stage ? 'Awakened' : i === data.stage ? 'Tracked' : 'Sealed'),
         )
         .join('') +
+      row('4 · Sun Court', data.clear ? 'Restored' : data.stage === 3 ? 'Open' : 'Sealed') +
       '<p>Chain skills from different heroes within six seconds for double damage. Dodge the red rings or jump before they strike.</p>' +
-      party.map((p) => row(p.name + ' · ' + p.element, p.skill + ' / ' + p.burst)).join('') +
-      '<p>Kael freezes enemies and Lumi heals the party. All heroes share health.</p>' +
+      party
+        .map(
+          (p, i) =>
+            '<div class="row"><div class="portrait" style="--offset:' +
+            i * 50 +
+            '%"></div><strong>' +
+            p.name +
+            '</strong><span>' +
+            p.skill +
+            ' / ' +
+            p.burst +
+            '</span></div>',
+        )
+        .join('') +
+      '<p>Aria deals extra damage. Kael freezes enemies. Lumi draws foes in and heals the party.</p>' +
       btn('openMap', 'View map')
   } else if (id === 'b') {
     html =
       heading('Travel bag') +
-      row('Sky crystals', data.crystals) +
-      row('Healing tonics', data.heals) +
+      '<div class="supplies">' +
+      [
+        ['crystal', data.crystals, 'Crystals'],
+        ['tonic', data.heals, 'Tonics'],
+        ['cache', data.opened.length + '/' + chests.length, 'Chests'],
+      ]
+        .map(([i, n, t]) => '<div>' + icon(i) + '<strong>' + n + '</strong>' + t + '</div>')
+        .join('') +
+      '</div>' +
       row('Weapon bonus', '+' + data.power * 23 + '%') +
       '<p>Use a tonic to restore up to 450 HP or spend three crystals to increase party damage by 23%.</p>' +
       btn('drink', 'Use tonic', !data.heals || hp === maxHp()) +
-      btn('upgrade', 'Upgrade · 3 crystals', data.crystals < 3 || data.power >= 5)
+      btn(
+        'upgrade',
+        data.power >= 5 ? 'Max level' : 'Upgrade · 3 crystals',
+        data.crystals < 3 || data.power >= 5,
+      ) +
+      btn('brew', 'Brew tonic · 2 crystals', data.crystals < 2)
   } else if (id === 'reset') {
     html =
       heading('New journey') +
@@ -620,17 +872,67 @@ function openPanel(id) {
   } else {
     html =
       heading('Starfall') +
+      row('Music', btn('music', data.music ? 'On' : 'Off')) +
       row('Sound effects', btn('sound', data.sound ? 'On' : 'Off')) +
+      row('Time of day', btn('mood', ['Day', 'Dusk', 'Night'][data.mood])) +
+      row('Companion', btn('guidePet', data.guide ? 'On' : 'Off')) +
+      row('Camera shake', btn('shake', data.shake ? 'On' : 'Off')) +
       row('Graphics', btn('quality', data.quality ? 'High' : 'Performance')) +
       row('How to play', btn('guide', 'Controls')) +
       '<p>Awakened shrines and items save automatically on this device.</p>' +
       btn('return', 'Resume') +
+      (arena ? btn('leave', 'Leave court') : '') +
       btn('reset', 'New journey')
   }
   $('content').innerHTML = html
   $('content').scrollTop = 0
-  if (id === 'm') map($('large'), 0, 0, yaw, 97, data.stage, loot, foes)
+  if (id === 'm') {
+    map($('large'), player, yaw, 116, data, loot, foes, arena)
+    travel.forEach(
+      (s, i) =>
+        ($('travel' + i).onclick = () => {
+          if (!inFight) {
+            warp(s)
+            closePanel()
+            toast(s.name)
+          }
+        }),
+    )
+  }
+  for (const [id, prop] of [
+    ['music', 'music'],
+    ['guidePet', 'guide'],
+    ['shake', 'shake'],
+    ['mood', 'mood'],
+  ]) {
+    if ($(id))
+      $(id).onclick = () => {
+        data[prop] = prop === 'mood' ? (data.mood + 1) % 3 : !data[prop]
+        syncMusic()
+        save()
+        openPanel('escape')
+      }
+  }
   for (let [el, fn] of Object.entries({
+    leave: () => {
+      paused = ''
+      trial = false
+      warp(sites[2])
+      closePanel()
+    },
+    again: () => {
+      paused = ''
+      trial = true
+      warp(court, true)
+      closePanel()
+    },
+    brew: () => {
+      data.crystals -= 2
+      data.heals++
+      save()
+      sfx(440, 980)
+      openPanel('b')
+    },
     retry: () => {
       resumePoint()
       closePanel()
@@ -638,7 +940,24 @@ function openPanel(id) {
     return: closePanel,
     reset: () => openPanel('reset'),
     confirm: () => {
-      data = { ...initial, collected: [], quality: data.quality, sound: data.sound }
+      arena = trial = false
+      data = {
+        ...initial,
+        opened: [],
+        collected: [],
+        quality: data.quality,
+        sound: data.sound,
+        mood: data.mood,
+        guide: data.guide,
+        music: data.music,
+        shake: data.shake,
+      }
+      clearCombat()
+      focus = null
+      queued = null
+      pitch = 0.105
+      zoom = 5.6
+      recenter = false
       save()
       loot.forEach((o) => (o.visible = true))
       cd.forEach((a) => a.fill(0))
@@ -683,7 +1002,11 @@ function action(k) {
     return
   }
   if (['m', 'b', 'escape', 'h', 'j'].includes(k)) openPanel(k)
-  else if (k === 'f') interact()
+  else if (k === 'c') {
+    const nearby = foes.some((e) => e.hp > 0 && (arena || dist(e.p) < 11))
+    focused = nearby && !focused
+    recenter = !nearby
+  } else if (k === 'f') interact()
   else if (k === 'r') heal()
   else if (['1', '2', '3'].includes(k)) switchHero(+k - 1)
   else if (k === 'e' || k === 'q' || k === 'attack') attack(k === 'e' ? 1 : k === 'q' ? 0 : 2)
@@ -694,17 +1017,24 @@ function action(k) {
       sfx(155, 420, 0.23)
     } else glide = !glide
   } else if (k === 'shift' && stamina > 0.21 && dash <= 0) {
+    const x = pressed('d') - pressed('a') + stickX,
+      z = pressed('s') - pressed('w') + stickY
+    if (Math.hypot(x, z) > 0.06) angle = yaw + Math.atan2(-x, -z)
     stamina -= 0.21
     dash = 0.24
     inv = 0.39
+    dodgeTime = 0.31
+    effects.cast(player, 3, 14, 0.84)
     sfx(370, 73, 0.27, 'triangle')
   }
 }
 window.addEventListener('keydown', (e) => {
   if (e.ctrlKey || e.altKey || e.metaKey) return
   let k = e.key.toLowerCase()
+  if (k === ' ' && paused && e.target.tagName === 'BUTTON') return
   if (k === ' ' || k.startsWith('arrow')) e.preventDefault()
   if (!e.repeat) {
+    if (k.startsWith('arrow')) focused = recenter = false
     keys.add(k)
     action(k === 'j' ? 'attack' : k === 't' ? 'j' : k)
   }
@@ -712,6 +1042,7 @@ window.addEventListener('keydown', (e) => {
 window.addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase()))
 window.addEventListener('blur', clearInput)
 document.addEventListener('visibilitychange', () => {
+  if (document.hidden) music.pause()
   if (document.hidden && !paused && hp > 0) openPanel('escape')
 })
 window.addEventListener('contextmenu', (e) => e.preventDefault())
@@ -719,7 +1050,7 @@ for (let b of document.querySelectorAll('[data-key]')) {
   b.onclick = (e) => action(b.dataset.key)
   if (b.dataset.key === 'attack')
     b.onpointerdown = (e) => {
-      hold = true
+      hold = e.pointerId
       enableAudio()
       attack(2)
     }
@@ -739,6 +1070,7 @@ world.onpointermove = (e) => {
   drag.x = e.clientX
   drag.y = e.clientY
   drag.moved += Math.abs(dx) + Math.abs(dy)
+  focused = recenter = false
   yaw -= dx * 0.005
   pitch = clamp(pitch + dy * 0.004, -0.23, 1.04)
 }
@@ -764,7 +1096,7 @@ stick.onpointermove = (e) => {
     'translate(' + stickX * r.width * 0.34 + 'px,' + stickY * r.width * 0.34 + 'px)'
 }
 function release(e) {
-  hold = false
+  if (e.pointerId === hold) hold = null
   if (drag?.id === e.pointerId) {
     if (drag.moved < 7 && e.type === 'pointerup') attack(2)
     drag = null
@@ -784,7 +1116,7 @@ function move(dt) {
   let x = pressed('d') - pressed('a') + stickX,
     z = pressed('s') - pressed('w') + stickY
   let len = Math.hypot(x, z)
-  if (len > 0.06 && strike < 0.19) angle = yaw + Math.atan2(-x, -z)
+  if (len > 0.06 && strike < 0.19 && dash <= 0) angle = yaw + Math.atan2(-x, -z)
   if (glide) stamina = Math.max(0, stamina - dt * 0.16)
   else if (!air && dash <= 0) stamina = Math.min(1, stamina + dt * 0.175)
   if (stamina === 0) glide = false
@@ -795,12 +1127,24 @@ function move(dt) {
     v = player.z - dt * speed * cos(dir)
   for (let [a, b, r] of blocks) {
     const d = Math.hypot(u - a, v - b)
-    if (d < r + 0.28 && d > 0.001) {
+    if (d < r + 0.28 && d > 0.001 && (!air || player.y - height(a, b) < 2)) {
       u = a + ((u - a) * (r + 0.28)) / d
       v = b + ((v - b) * (r + 0.28)) / d
     }
   }
-  if (height(u, v) > 0.16) {
+  if (arena) {
+    const boss = foes[0]
+    if (boss?.hp > 0 && dash <= 0) {
+      let a = Math.atan2(u - boss.p.x, v - boss.p.z)
+      if (Math.hypot(u - boss.p.x, v - boss.p.z) < 1.62) {
+        u = boss.p.x + 1.62 * sin(a)
+        v = boss.p.z + 1.62 * cos(a)
+      }
+    }
+    const d = Math.max(court.r, Math.hypot(u - court.x, v - court.z))
+    player.x = court.x + ((u - court.x) * court.r) / d
+    player.z = court.z + ((v - court.z) * court.r) / d
+  } else if (height(u, v) > 0.16) {
     player.x = u
     player.z = v
   }
@@ -818,7 +1162,7 @@ function move(dt) {
   m.root.position.copy(player)
   m.root.rotation.y +=
     Math.atan2(sin(angle - m.root.rotation.y), cos(angle - m.root.rotation.y)) * (1 - Math.exp(-dt * 22))
-  m.animate(time, run, air, strike > 0 ? 1 - strike / 0.32 : 0, glide)
+  m.animate(time, run, air, strike > 0 ? 1 - strike / 0.32 : 0, glide, chain, dash)
 }
 function updateHud() {
   const stage = data.stage,
@@ -830,9 +1174,15 @@ function updateHud() {
       ? 'Defeat the guardians · ' + alive + ' left'
       : 'Awaken ' + s.name
     : stage === 3
-      ? 'All shrines awakened'
+      ? arena
+        ? 'Defeat the Sunkeeper'
+        : data.clear
+          ? 'Sun Court restored'
+          : 'Enter the Sunwatch portal'
       : 'Awaken the shrines  (' + stage + '/3)'
-  $('level').textContent = 'Lv. ' + (1 + stage)
+  $('aim').classList.toggle('on', focused)
+  $('dose').textContent = data.heals
+  $('level').textContent = 'Lv. ' + (1 + stage) + '   ·   ' + party[active].name
   $('hp').textContent = Math.ceil(hp) + ' / ' + maxHp()
   $('life').style.width = (hp / maxHp) * 100 + '%'
   $('life').style.background = hp / maxHp < 0.26 ? '#ff6956' : '#76f1a1'
@@ -844,6 +1194,7 @@ function updateHud() {
     const b = $('a' + i),
       left = cd[active][i]
     b.classList.toggle('cool', left > 0)
+    if (left > 0) b.style.setProperty('--remaining', (left / (i ? 4.8 : 14)) * 360 + 'deg')
     b.querySelector('b').textContent = left > 0 ? Math.ceil(left) : ''
   }
   focus = null
@@ -851,26 +1202,55 @@ function updateHud() {
     if (o.visible) {
       o.rotation.y = time * 1.64
       o.position.y = o.userData.y + 0.136 * sin(time * 2 + o.userData.i)
-      if (dist(o.position) < 2.12) focus = { type: 'loot', obj: o }
+      if (dist(o.position) < 2.12 && Math.abs(player.y - o.position.y) < 2) focus = { type: 'loot', obj: o }
     }
   shrines.forEach(({ g, crystal, light, beam }, i) => {
     g.rotation.y = time * 0.82
     g.position.y = 2 + 0.18 * sin(2 * time)
-    beam.visible = i === stage
+    beam.visible = i === stage || (stage === 3 && i === 2 && !arena)
     light.visible = i <= stage
     crystal.material.color.set(i < stage ? 0x38f4c6 : i === stage ? 0xffb235 : 0x645d84)
   })
-  if (s && !alive && dist(s) < 3.26) focus = { type: 'shrine' }
+  for (let spring of springs) if (!air && dist(spring) < 1.45) focus = { type: 'current' }
+  for (let c of chests)
+    if (!air && !data.opened.includes(c.id) && dist(c.position) < 2.08) focus = { type: 'cache', obj: c }
+  if (stage === 3 && !arena && !air && dist(sites[2]) < 3.26) focus = { type: 'gate' }
+  if (s && !air && !alive && dist(s) < 3.26) focus = { type: 'shrine' }
   $('use').hidden = !focus
-  if (focus) $('use').lastElementChild.textContent = focus.type === 'loot' ? 'Sky crystal' : 'Awaken shrine'
-  if (!s || (close && alive && foes.some((e) => e.hp > 0 && dist(e.p) < 9)) || focus?.type === 'shrine')
+  if (focus)
+    $('use').lastElementChild.textContent = {
+      current: 'Ride the wind',
+      loot: 'Take sky crystal',
+      cache: 'Open treasure',
+      gate: data.clear ? 'Rematch · Sun Court' : 'Ascend to Sun Court',
+      shrine: 'Awaken shrine',
+    }[focus.type]
+  $('boss').hidden = !arena || !alive
+  if (arena && alive) {
+    const e = foes[0]
+    $('bossLife').style.width = (e.hp / e.max) * 100 + '%'
+    $('phase').textContent = e.rage ? 'Eclipse' : 'Sunkeeper'
+  }
+  if (
+    arena ||
+    data.clear ||
+    focus?.type === 'gate' ||
+    (close && alive && foes.some((e) => e.hp > 0 && dist(e.p) < 9)) ||
+    focus?.type === 'shrine'
+  )
     $('marker').hidden = true
   else {
-    screen($('marker'), shrines[stage].p.position, 5.45, true)
+    screen($('marker'), shrines[Math.min(stage, 2)].p.position, 5.45, true)
     if (innerWidth < 750 && parseFloat($('marker').style.left) > 79) $('marker').style.left = '79%'
-    $('marker').lastElementChild.textContent = Math.round(dist(s)) + ' m'
+    $('marker').lastElementChild.textContent = Math.round(dist(s || sites[2])) + ' m'
   }
-  map($('mini'), player.x, player.z, yaw, 64, stage, loot, foes)
+  if (time >= nextMap) {
+    const target = s || (!data.clear ? sites[2] : null)
+    $('compass').hidden = arena
+    if (!arena) bearing(yaw, target ? Math.atan2(player.x - target.x, player.z - target.z) : null)
+    map($('mini'), player, yaw, arena ? 31 : 64, data, loot, foes, arena)
+    nextMap = time + 0.065
+  }
 }
 function quality() {
   resize()
@@ -888,7 +1268,8 @@ const shadow = mesh(
 shadow.castShadow = false
 shadow.receiveShadow = false
 shadow.rotation.x = -pi / 2
-let prev = performance.now()
+let nextMap = 0,
+  prev = performance.now()
 function frame(now) {
   requestAnimationFrame(frame)
   const dt = clamp((now - prev) * 0.001, 0, 0.105)
@@ -904,7 +1285,20 @@ function frame(now) {
   dash -= dt
   inv -= dt
   flash = Math.max(0, flash - dt * 1.5)
-  if (keys.has('j') || hold) attack(2)
+  dodgeTime -= dt
+  if (queued !== null && lock <= 0) attack(queued)
+  if (keys.has('j') || hold !== null) attack(2)
+  if (paused) return
+  const fighting = arena || foes.some((e) => e.hp > 0 && dist(e.p) < 8)
+  cameraLift = T.MathUtils.damp(cameraLift, fighting ? 1 : 0, 4, dt)
+  if (focused || recenter) {
+    const nearest = foes.filter((e) => e.hp > 0).sort((a, b) => dist(a.p) - dist(b.p))[0]
+    if (!nearest || (!arena && dist(nearest.p) > 13)) focused = false
+    const dest = focused ? nearest.p : sites[data.stage] || sites[2]
+    const a = Math.atan2(player.x - dest.x, player.z - dest.z) - yaw
+    if (focused || recenter) yaw += Math.atan2(sin(a), cos(a)) * (1 - Math.exp(-(focused ? 5 : 11) * dt))
+    if (Math.abs(sin(a)) < 0.002 && cos(a) > 0) recenter = false
+  }
   move(dt)
   view()
   const { x, z } = player,
@@ -916,10 +1310,14 @@ function frame(now) {
   )
   shadow.material.opacity = 0.23 / (1 + Math.abs(player.y - ground))
   if (shake > 0) {
-    camera.position.y += shake * sin(time * 91)
+    if (data.shake) camera.position.y += shake * sin(time * 91)
     shake = Math.max(0, shake - dt * 0.81)
   }
-  landscape(time, camera, player, !data.quality)
+  landscape(time, camera, player, !data.quality, data.mood)
+  currents(time, yaw, player)
+  guide(time, dt, player, yaw, data.guide && !fighting)
+  chests.forEach((c) => c.update(time, data.opened.includes(c.id), dt))
+  effects.step(dt)
   for (let e of foes) enemyStep(e, dt)
   updateFx()
   updateHud()

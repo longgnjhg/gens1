@@ -125,3 +125,86 @@ export function enchantments(scene) {
     },
   }
 }
+
+// Translucent elemental crests are instanced. Each cast reuses the same
+// geometry and material, including when several party members swap in.
+export function crests(scene) {
+  const crystals = new T.InstancedMesh(
+    new T.OctahedronGeometry(1),
+    new T.MeshBasicMaterial({
+      transparent: true,
+      opacity: 0.76,
+      depthWrite: false,
+      side: T.DoubleSide,
+    }),
+    144,
+  )
+  crystals.count = 0
+  crystals.frustumCulled = false
+  scene.add(crystals)
+  const unit = new T.Object3D()
+  const shades = [
+    [0xff6836, 0xffdc5f],
+    [0x6adaff, 0xd0faff],
+    [0x6cffcb, 0xffb6db],
+    [0xb289ff, 0xffddff],
+  ].map((pair) => pair.map((c) => new T.Color(c)))
+  let casts = []
+  return {
+    clear() {
+      casts = []
+      crystals.count = 0
+    },
+    add(origin, element, burst) {
+      if (casts.length === 4) casts.shift()
+      casts.push({ p: origin.clone(), element, burst, t: 0 })
+    },
+    step(dt) {
+      if (!casts.length && !crystals.count) return
+      let count = 0
+      for (const cast of casts) {
+        const { p, element: k, burst } = cast
+        const t = (cast.t += dt / (burst ? 1.12 : 0.77))
+        if (t >= 1) continue
+        const n = burst ? 36 : 22
+        const size = burst ? 1.45 : 1
+        for (let i = 0; i < n; i++) {
+          const u = clamp(t * 1.33 - (i % 3) * 0.12, 0, 1)
+          if (u <= 0 || u >= 1) continue
+          const a = (tau * i) / n + u * [1.09, 0.085, 2.32, 0.46][k]
+          const reach = size * (1.24 + (1 - (1 - u) ** 3) * (1.24 + 0.74 * (i % 3)))
+          const wave = sin(pi * u)
+          const h = size * wave * (0.45 + 0.2 * (i % 4))
+          let y = h
+          if (k === 0) {
+            unit.scale.set(0.18 * h, 0.88 * h, 0.25 * h)
+            unit.rotation.set(-0.18, a, -0.66, 'YXZ')
+            y = h + u * 0.78
+          } else if (k === 1) {
+            unit.scale.set(0.28 * h, 1.61 * h, 0.27 * h)
+            unit.rotation.set(0.41, a, 0, 'YXZ')
+            y = 0.97 * h
+          } else if (k === 2) {
+            unit.scale.set(0.105 * h, 0.42 * h, 0.056 * h)
+            unit.rotation.set(a, 0.53, a + u * 7)
+            y = u * 2.62 + h * 0.7
+          } else {
+            unit.scale.set(0.042 * h, 2.62 * h, 0.096 * h)
+            unit.rotation.set(0, a, 0.165 * sin(i * 11), 'YXZ')
+            y = h * 2.4
+          }
+          unit.position.set(p.x + sin(a) * reach, p.y + y, p.z + cos(a) * reach)
+          unit.updateMatrix()
+          crystals.setMatrixAt(count, unit.matrix)
+          crystals.setColorAt(count++, shades[k][i % 2])
+        }
+      }
+      casts = casts.filter((c) => c.t < 1)
+      crystals.count = count
+      if (count) {
+        crystals.instanceMatrix.needsUpdate = true
+        crystals.instanceColor.needsUpdate = true
+      }
+    },
+  }
+}

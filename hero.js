@@ -144,7 +144,7 @@ export function makeHero(scene, index) {
   for (let k of [-1, 1]) {
     const tail = group(body, k * 0.056, 0.51, 0.156)
     tails.push(tail)
-    let w = k === 1 ? 0.87 : 1.04
+    let w = (k === 1 ? 0.87 : 1.04) * [1, 0.68, 0.83, 1.03][index]
     for (let [c, a, d] of [
       [cloth, 1, 0],
       [gold, 0.97, 0.006],
@@ -163,7 +163,36 @@ export function makeHero(scene, index) {
       )
     }
     diamond(tail, gold, k * 0.21, -w * 0.705, 0.442, 0.036, 0.076)
+    for (let j = 0; j < 3; j++) {
+      const u = 0.57 + j * 0.075
+      diamond(tail, j === 1 ? ivory : gold, k * (0.103 + j * 0.032), -w * u, 0.378 + j * 0.025, 0.023, 0.039)
+    }
     bake(tail)
+  }
+  if (index === 1) {
+    // Kael's fur collar and ice pauldrons.
+    for (let i = 0; i < 13; i++) {
+      const a = (i * 2 * pi) / 13
+      ball(chest, ivory, 0.26 * cos(a), 0.478 + 0.04 * sin(a), 0.193 * sin(a), 0.124, 0.104, 0.108, 1)
+    }
+    for (let k of [-1, 1])
+      for (let j = 0; j < 3; j++) {
+        rod(
+          chest,
+          j % 2 ? 0x9bfaff : 0x419aea,
+          [k * 0.25, 0.349, 0.081],
+          [k * (0.516 - j * 0.056), 0.43 + j * 0.094, 0.158],
+          0.098,
+          0.004,
+          5,
+        )
+      }
+  }
+  if (index === 3) {
+    for (let k of [-1, 1]) {
+      rod(chest, gold, [k * 0.21, 0.443, 0.069], [k * 0.419, 0.55, 0.079], 0.069, 0.001, 5)
+      rod(chest, cloth, [k * 0.21, 0.438, 0.092], [k * 0.384, 0.522, 0.092], 0.055, 0.001, 5)
+    }
   }
   bake(chest)
   // Face, bangs and tapered locks.
@@ -218,7 +247,49 @@ export function makeHero(scene, index) {
       )
   }
   let pony = group(head, 0, 0.204, 0.185)
-  if (index !== 1) {
+  if (index === 2) {
+    // Lumi's two blossom knots and trailing leaves.
+    for (const k of [-1, 1]) {
+      ball(head, shade, k * 0.236, 0.15, 0.131, 0.152, 0.17, 0.165, 2)
+      ball(head, hair, k * 0.257, 0.158, 0.108, 0.148, 0.154, 0.169, 2)
+      for (let j = 0; j < 5; j++) {
+        const a = (2 * pi * j) / 5
+        ball(
+          head,
+          ivory,
+          k * 0.287 + 0.064 * sin(a),
+          0.12 + 0.063 * cos(a),
+          0.255,
+          0.036,
+          0.073,
+          0.025,
+          1,
+        ).rotation.z = -a
+      }
+      ball(head, gold, k * 0.287, 0.12, 0.29, 0.043, 0.044, 0.027, 1)
+      for (let i = 0; i < 3; i++) {
+        const leaf = ball(
+          head,
+          i === 1 ? 0x6bd397 : cloth,
+          k * (0.35 + i * 0.044),
+          0.15 + i * 0.078,
+          0.137,
+          0.044,
+          0.132,
+          0.043,
+          1,
+        )
+        leaf.rotation.z = k * (-1.12 + 0.31 * i)
+      }
+      loft(pony, hair, [
+        [k * 0.38, -0.72, 0.26, 0.002],
+        [k * 0.34, -0.56, 0.21, 0.078],
+        [k * 0.234, -0.29, 0.157, 0.109],
+        [k * 0.23, -0.05, 0.057, 0.044],
+      ])
+    }
+    bake(pony)
+  } else if (index !== 1) {
     ball(pony, hair, 0, 0.047, 0.076, 0.14, 0.127, 0.138, 2)
     for (let k of [-1, 1]) {
       ball(head, cloth, 0.155 * k, 0.216, 0.127, 0.175, 0.102, 0.083, 1).rotation.z = 0.58 * k
@@ -238,37 +309,84 @@ export function makeHero(scene, index) {
         [0, 0.057, 0, 0.068],
       ])
     }
+    if (index === 3) {
+      pony.position.set(-0.094, 0.183, 0.201)
+      pony.scale.set(0.81, 1.26, 0.95)
+      for (const k of [-1, 1]) {
+        for (let i = 0; i < 3; i++) {
+          rod(
+            head,
+            i % 2 ? 0xccb0ff : gold,
+            [k * 0.199, 0.141, 0.105],
+            [k * (0.46 - 0.06 * i), 0.28 + i * 0.104, 0.12],
+            0.058,
+            0.002,
+            5,
+          )
+        }
+        rod(head, gold, [k * 0.269, 0.124, 0.19], [k * 0.281, -0.187, 0.23], 0.009)
+        diamond(head, 0xdbb6ff, k * 0.281, -0.213, 0.23, 0.039, 0.078)
+      }
+    } else {
+      // A red ribbon with gilded pointed ends rides the ponytail.
+      for (const k of [-1, 1]) {
+        loft(
+          pony,
+          cloth,
+          [
+            [k * 0.32, -0.62, 0.365, 0.001],
+            [k * 0.183, -0.49, 0.346, 0.066, 0.014],
+            [k * 0.12, -0.26, 0.312, 0.048, 0.019],
+            [k * 0.092, 0.081, 0.175, 0.024, 0.013],
+          ],
+          6,
+        )
+        rod(pony, gold, [k * 0.14, -0.432, 0.36], [k * 0.24, -0.464, 0.36], 0.014, 0.011)
+        diamond(pony, gold, k * 0.14, 0.023, 0.228, 0.051, 0.088)
+      }
+    }
     bake(pony)
   }
   const face = group(head)
   for (const part of [...head.children]) if (part !== face && part !== pony) face.add(part)
   bake(face)
   let blade = group(root)
-  const steel = 0xdaf8ff
-  for (let k of [-1, 1])
-    loft(
-      blade,
-      k > 0 ? steel : 0x7aadd4,
-      [
-        [0, -1.28, 0, 0.001],
-        [k * 0.043, -1.08, 0, 0.041, 0.025],
-        [k * 0.057, -0.26, 0, 0.051, 0.038],
-        [k * 0.068, -0.085, 0, 0.069, 0.047],
-        [k * 0.04, 0, 0, 0.04, 0.04],
-      ],
-      4,
-    )
-  rod(blade, 0x28548e, [0, 0, 0], [0, -1.24, 0], 0.038, 0.002)
+  if (index === 3) {
+    // A floating focus replaces the sword for Rin's ranged attacks.
+    const hoop = mesh(blade, new T.TorusGeometry(0.238, 0.019, 6, 28), gold)
+    hoop.rotation.z = 0.44
+    for (let k of [-1, 1]) {
+      rod(blade, cloth, [k * 0.218, 0, 0], [0, 0.39 * k, 0], 0.043, 0.005, 5)
+      diamond(blade, gold, k * 0.231, 0, 0, 0.049, 0.086)
+    }
+    mesh(blade, new T.OctahedronGeometry(0.105), 0xd4aaff).scale.set(1, 1.53, 1)
+  } else {
+    const steel = index === 1 ? 0x9effff : 0xdaf8ff
+    for (let k of [-1, 1])
+      loft(
+        blade,
+        k > 0 ? steel : 0x7aadd4,
+        [
+          [0, -1.28, 0, 0.001],
+          [k * 0.043, -1.08, 0, 0.041, 0.025],
+          [k * 0.057, -0.26, 0, 0.051, 0.038],
+          [k * 0.068, -0.085, 0, 0.069, 0.047],
+          [k * 0.04, 0, 0, 0.04, 0.04],
+        ],
+        4,
+      )
+    rod(blade, 0x28548e, [0, 0, 0], [0, -1.24, 0], 0.038, 0.002)
 
-  for (let k of [-1, 1]) {
-    rod(blade, gold, [0, 0, 0], [k * 0.238, 0.079, 0], 0.071, 0.019)
-    rod(blade, gold, [k * 0.132, 0, 0], [0, -0.294, 0], 0.026, 0.004)
+    for (let k of [-1, 1]) {
+      rod(blade, gold, [0, 0, 0], [k * 0.238, 0.079, 0], 0.071, 0.019)
+      rod(blade, gold, [k * 0.132, 0, 0], [0, -0.294, 0], 0.026, 0.004)
+    }
+    tube(blade, boot, 0, 0.199, 0, 0.033, 0.036, 0.392)
+    for (let j = 0; j < 5; j++) tube(blade, gold, 0, 0.096 * j, 0, 0.04, 0.042, 0.019)
+    diamond(blade, gold, 0, 0.438, 0, 0.066, 0.084)
+    diamond(blade, gold, 0, 0, 0, 0.105, 0.178)
+    diamond(blade, cloth, 0, 0, 0.03, 0.063, 0.106)
   }
-  tube(blade, boot, 0, 0.199, 0, 0.033, 0.036, 0.392)
-  for (let j = 0; j < 5; j++) tube(blade, gold, 0, 0.096 * j, 0, 0.04, 0.042, 0.019)
-  diamond(blade, gold, 0, 0.438, 0, 0.066, 0.084)
-  diamond(blade, gold, 0, 0, 0, 0.105, 0.178)
-  diamond(blade, cloth, 0, 0, 0.03, 0.063, 0.106)
   bake(blade)
   const wings = group(body, 0, 0.43, 0.14)
   const feathers = []
@@ -328,7 +446,7 @@ export function makeHero(scene, index) {
   }
   return {
     root,
-    animate(t, speed, air, attack, glide, chain, dash, enhanced = false, swimming = false) {
+    animate(t, speed, air, attack, glide, chain, dash, enhanced = false, swimming = false, diving = false) {
       const sweep = chain === 1 ? -1 : 1,
         torque = attack ? sweep * Math.cos(attack * pi) * 0.52 : 0
       body.rotation.y = -torque
@@ -353,7 +471,8 @@ export function makeHero(scene, index) {
         body.rotation.x = -0.75 - 0.27 * speed
         body.position.y += 0.12
       }
-      blade.visible = !swimming || !!attack
+      if (diving) body.rotation.x = -0.84
+      blade.visible = (!swimming && !glide) || !!attack
       for (let { hip, knee, k } of legs) {
         hip.rotation.x = air ? k * 0.38 : k * stride * 0.81 + 0.12 * speed
         knee.rotation.x = air ? -0.63 : -Math.max(0, cos(t * 12) * k) * speed * 1.13
@@ -381,7 +500,18 @@ export function makeHero(scene, index) {
         o.rotation.x = -0.18 - 0.6 * speed + 0.125 * sin(t * 3 + i)
         o.rotation.z = 0.14 * sin(t * 3.5 + i) + 0.05
       })
-      if (attack) {
+      if (diving) {
+        blade.position.set(0.22, 0.66, -0.28)
+        blade.rotation.set(0.17, t * 8, 0.08)
+      } else if (index === 3) {
+        blade.position.set(0.584 + 0.061 * sin(t * 1.5), 1.24 + 0.095 * sin(2.2 * t), 0.18)
+        blade.rotation.set(0.12, t * 1.47, 0.31 * sin(t))
+        if (attack) {
+          blade.position.set(0.27, 1.56, -0.71)
+          blade.rotation.y = t * 5.6
+          blade.rotation.z = t * 11
+        }
+      } else if (attack) {
         const grip = arms[1].elbow
         blade.rotation.set(pi / 2 + cos(attack * pi) * (chain === 2 ? 0.92 : 0.42), -torque * 2.87, 0, 'YXZ')
         blade.position.set(0.022, -0.309, -0.052)

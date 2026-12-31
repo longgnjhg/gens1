@@ -35,6 +35,29 @@ Press **V** or tap **Koyo** beside the minimap. Travel to Lantern Quay and speak
 
 ![Rin facing Nami at Mirror Lake](docs/nami.jpg)
 
+## Sky races
+
+![Gliding through the first winged gates over Aster](docs/sky-race.jpg)
+
+Press **G** or tap **Sky races** from a safe spot on the ground. Try the Citadel Circuit on Aster or Lantern Chase on Koyo. Each run takes you through 14 gates. Finishing or leaving returns you to where you started.
+
+- Fly left or right with A and D. Press W to climb and S to descend. Arrow keys or a touch joystick also work. The small flight guide shows your glider’s position relative to the next gate.
+- Press **Shift** or tap **Boost** when charged. Aim for the gate centers to recharge faster. Each miss adds two seconds to your final time.
+- Earn stars at 4, 8 and 12 gates. Each new star awards a sky crystal once per course. Your best time and highest gate count save independently.
+
+### Party relics
+
+Open **Travel bag → Choose relic** to equip a single bonus for the whole party. When a relic is equipped, tap its name in the bag to change it.
+
+| Relic | Unlock | Effect |
+| --- | --- | --- |
+| Hearthstone | Open any chest | Take 15% less damage |
+| Blossom seal | Ring a bell | Heal 80 HP on elemental reactions |
+| Wind feather | Pass 8 gates on Aster | Gliding and dodging cost 40% less stamina |
+| Thunder pearl | Pass 8 gates on Koyo | Perfect dodges refresh the burst |
+| Sun crown | Defeat the Sunkeeper | The third basic attack in a combo deals 65% more damage |
+| Azure scale | Free Nami | Bursts deal 25% more damage |
+
 ## Controls and combat
 
 Keep less than 2.6 seconds between successful attacks to maintain a streak. Every fifth hit shortens the party’s elemental skill cooldowns by one second. A number beside a teammate’s portrait shows the seconds left until their skill is ready.
@@ -43,6 +66,8 @@ Keep less than 2.6 seconds between successful attacks to maintain a streak. Ever
 | --- | --- |
 | Move, look, zoom | WASD, drag or arrow keys, mouse wheel |
 | Attack | Click or hold J |
+| Plunging strike | Attack while gliding |
+| Sky races, boost | G, Shift |
 | Elemental skill, burst | E, Q |
 | Aria, Kael, Lumi, Rin | 1, 2, 3, 4 |
 | Travel between islands | V |
@@ -53,17 +78,25 @@ Keep less than 2.6 seconds between successful attacks to maintain a streak. Ever
 | Map and fast travel, bag, journal | M, B, T |
 | Controls, settings | H, Esc |
 
+Attack during a high glide to dive into a group of enemies. The drop height determines the radius and damage of the elemental strike.
+
 On touchscreens use the left joystick, drag the view, pinch to zoom, and tap portraits and action icons. The settings menu includes music, effects, time of day, the companion, camera shake and performance mode. Music begins on interaction.
 
-Both quest lines, companions, treasure, inventory, upgrades and settings save in local browser storage when available. Reloading restores the party at Dawn Meadow or the last awakened shrine in Aster, or at Lantern Quay in Koyo. Combat resets. Different browsers and website origins have separate saves.
+## Taking your save with you
+
+Both quest lines, companions, treasure, inventory, upgrades, race records, relics and settings save in local browser storage when available. Reloading restores the party at Dawn Meadow or the last awakened shrine in Aster, or at Lantern Quay in Koyo. Combat resets. Different browsers and website origins have separate saves.
+
+To move a journey to a new browser or device, use **Settings → Save files → Manage → Download save**. In the other browser choose **Import save**, select the JSON file and review the island, shrines, bells and crystals before confirming. Restoring replaces the current journey. Keep a backup of that journey first if you want to return to it.
 
 ## Development
 
-Run `npm test` with Chromium installed. Set the CHROMIUM environment variable if the executable is outside /usr/bin/chromium. The browser tests exercise the simulation on a fixed clock with rendering skipped. They cover movement, combat, inventory, the three shrines, both boss fights, the bells, travel, touch zoom, Tidewings, recovery and loading pre-Koyo saves.
+Run `npm test` with Chromium installed. Set the CHROMIUM environment variable if the executable is outside /usr/bin/chromium. The browser tests exercise the simulation on a fixed clock with rendering skipped. They cover movement, combat, inventory, the three shrines, both boss fights, the bells, travel, touch zoom, Tidewings, recovery, older saves, both race courses, repeat rewards, relics, plunging strikes and save imports.
 
 - `world.js` and `atmosphere.js` build the terrain, scenery, lighting, sky and companion.
 - `aster.js` contains the Sun Court, Sunkeeper model, treasure and wind currents.
 - `koyo.js` builds the village and bridges. `storm.js` animates the dragon, wave, fox masks and lightning.
+- `flight.js` defines the races, gliding controls, gate scoring and sky whale.
+- `progress.js` defines the party relics, save validation and backup format.
 - `hero.js` animates the party. `combat.js` renders elemental effects and enemy attack zones.
 - `shapes.js` contains shared mesh builders, batching and spatial culling.
 - `hud.js` and `style.css` define the overlay, icons and map.

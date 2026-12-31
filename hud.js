@@ -4,6 +4,8 @@ import { party } from './hero.js'
 import { height, road, trees, sites } from './world.js'
 import { pi, tau, cos, sin, clamp } from './shapes.js'
 const icons = {
+  wings:
+    '<path fill="currentColor" d="M22 20L2 7q-1 7 10 12l-7-1q2 6 12 8l-7 0q5 7 9 6l3 5 3-5q4 1 9-6h-7q10-2 12-8l-7 1Q43 14 42 7Zm0 9-4-6 4-4 4 4Z"/>',
   storm: '<path fill="currentColor" d="M29 1 5 26l13-1-4 18L39 16l-14 2Z"/>',
   sail: '<path fill="currentColor" d="M20 3 4 26h16zm4 0v23h15C34 15 30 10 24 3ZM2 29l6 8h28l6-8z"/><path d="M5 40q4-3 8 0t9 0t9 0t8 0" fill="none" stroke="currentColor" stroke-width="2"/>',
 
@@ -44,6 +46,15 @@ export function initHud() {
   $('hud').innerHTML = `
  <button id="map" data-key="m" title="Island map (M)"><canvas id="mini" width="340" height="340"></canvas><b>N</b></button>
  <button id="voyage" data-key="v" title="Travel between regions (V)">${icon('sail')}<span id="destination"></span></button>
+ <button id="race" data-key="g" title="Sky races (G)">${icon('wings')}<span>Sky races</span></button>
+ <div id="raceUI" hidden>
+   <div class="raceScore"><div><b id="rClock"></b><span id="rHits"></span></div><div id="gateList"></div></div>
+   <div id="rGuide"><canvas width="320" height="220" id="rScope"></canvas><span id="rHint">Steer to the ring</span></div>
+   <div id="rCall"></div>
+   <button id="pauseFlight" data-key="escape" title="Pause" aria-label="Pause"></button>
+   <button id="boost" data-key="shift" aria-label="Boost">${icon('dash')}<span id="boostLabel">Boost</span><kbd>Shift</kbd></button>
+   <div id="rSpeed"></div>
+ </div>
  <div id="compass"><canvas id="bearing" width="680" height="76"></canvas></div>
  <div id="boss" hidden><span id="phase"></span><div><i id="bossLife"></i></div></div>
  <button id="quest" data-key="j">${icon('quest')}<div><span id="questName">Echoes of the Sky</span><span id="task"></span></div></button>
@@ -74,6 +85,7 @@ export function initHud() {
  <div id="stick"><i></i></div><div id="toast" role="status"></div>
  <div id="marker">${icon('quest')}<span></span></div>
  <button id="use" data-key="f"><kbd>F</kbd> <span></span></button>
+ <div id="skyDiving" hidden>Attack to plunge</div>
  <div id="hurt"></div>
  <div id="modal" role="dialog" aria-modal="true" aria-label="Game menu" hidden><div id="panel"><button id="close" title="Return to game">×</button><div id="content"></div></div></div>`
 }
@@ -333,4 +345,73 @@ export function map(canvas, player, yaw, scale, data, loot, enemies, arena) {
   g.fill()
   g.stroke()
   g.restore()
+}
+
+// Show the player's exact horizontal and vertical offsets in the wind corridor.
+export function flightHud(race, clock) {
+  const s = race.state,
+    target = race.target
+  const display = (id, msg) => {
+    if ($(id).textContent !== msg) $(id).textContent = msg
+  }
+  const track = $('gateList')
+  if (track.children.length !== 14) track.innerHTML = '<i></i>'.repeat(14)
+  for (let i = 0; i < 14; i++) {
+    const name = i < s.next ? (s.results[i] ? 'passed' : 'missed') : i === s.next ? 'current' : ''
+    if (track.children[i].className !== name) track.children[i].className = name
+  }
+  display('rClock', clock)
+  display('rHits', s.hits + ' / 14 gates')
+  display('rSpeed', Math.round(s.speed * 3.6) + ' km/h')
+  const message = s.countdown
+    ? String(Math.ceil(s.countdown))
+    : s.elapsed < 0.64
+      ? 'Go!'
+      : s.until > s.elapsed
+        ? s.notice
+        : ''
+  display('rCall', message)
+  $('rCall').classList.toggle('counting', s.countdown > 0)
+  const b = $('boost')
+  b.style.setProperty('--charge', s.energy * 360 + 'deg')
+  b.disabled = s.countdown > 0 || s.energy < 1 || s.boost > 0
+  display('boostLabel', s.boost ? 'Surge' : s.energy === 1 ? 'Boost' : Math.round(s.energy * 100) + '%')
+  const c = $('rScope').getContext('2d')
+  c.clearRect(0, 0, 320, 220)
+  c.save()
+  c.translate(160, 110)
+  c.lineWidth = 2
+  c.strokeStyle = '#ffffff42'
+  c.beginPath()
+  c.moveTo(-160, 0)
+  c.lineTo(160, 0)
+  c.moveTo(0, -110)
+  c.lineTo(0, 110)
+  c.stroke()
+  if (target) {
+    const [x, y] = target
+    const good = Math.hypot(x - s.x, y - s.y) <= 3
+    c.beginPath()
+    c.arc(x * 21, -y * 21, 63, 0, tau)
+    c.fillStyle = good ? '#63ffcc54' : '#ffe2a628'
+    c.fill()
+    c.strokeStyle = good ? '#6effd8' : '#ffcb6d'
+    c.lineWidth = 5
+    c.stroke()
+    display('rHint', s.next === 0 ? 'Steer to the ring' : good ? 'On course' : 'Line up')
+  }
+  c.translate(s.x * 21, -s.y * 21)
+  c.rotate(-s.bank)
+  c.fillStyle = '#fff'
+  c.strokeStyle = '#1a345e'
+  c.lineWidth = 4
+  c.beginPath()
+  c.moveTo(-23, -6)
+  c.lineTo(0, -1)
+  c.lineTo(23, -6)
+  c.lineTo(0, 12)
+  c.closePath()
+  c.stroke()
+  c.fill()
+  c.restore()
 }

@@ -11,7 +11,7 @@ window.requestAnimationFrame=()=>{}
 renderer.render=()=>{}
 window.test={
  step(n=1){while(n--)frame(prev+50)},
- get state(){return {active,hp,arena,zoom,koyo:data.koyo,rin:data.rin,bells:data.bells.length,dragon:data.dragon,wave:wave.root.visible,streak,clear:data.clear,opened:data.opened.length,heals:data.heals,trial,boss:foes[0]?.hp,rage:foes[0]?.rage,wind:foes[0]?.wind,stage:data.stage,stamina,air,glide,paused,time,alive:foes.filter(e=>e.hp>0).length,player,focus:focus?.type,crystals:data.crystals,power:data.power}},
+ get state(){return {active,hp,arena,zoom,diving,race:flight?.state,relic:data.relic,gates:data.gates,times:data.times,koyo:data.koyo,rin:data.rin,bells:data.bells.length,dragon:data.dragon,wave:wave.root.visible,streak,clear:data.clear,opened:data.opened.length,heals:data.heals,trial,boss:foes[0]?.hp,rage:foes[0]?.rage,wind:foes[0]?.wind,stage:data.stage,stamina,air,glide,paused,time,alive:foes.filter(e=>e.hp>0).length,player,focus:focus?.type,crystals:data.crystals,power:data.power}},
  target(i){const s=sites[i];player.set(s.x,height(s.x,s.z+1),s.z+1)},
  walk(i){
    const s=data.koyo?objective():sites[i],trace=[]
@@ -24,9 +24,26 @@ window.test={
    keys.delete('w')
    return {dist:dist(s),trace,obstacles:blocks.filter(([x,z,r])=>Math.hypot(x-player.x,z-player.z)<r+1)}
  },
+ above(i){const s=sites[i];player.set(s.x,height(s.x,s.z)+12,s.z);air=glide=true;vy=0},
  crystal(){player.copy(loot[0].position)},
  cache(){player.copy(chests[0].position)},
  spring(){const {x,z}=springs[0];player.set(x,height(x,z),z);air=false},
+ flyCourse(steer){
+   for(let i=0;i<1200&&!paused;i++){
+     keys.clear()
+     const target=flight.target,s=flight.state
+     if(steer&&target){
+       if(target[0]-s.x>.2)keys.add('d')
+       if(target[0]-s.x<-.2)keys.add('a')
+       if(target[1]-s.y>.18)keys.add('w')
+       if(target[1]-s.y<-.18)keys.add('s')
+     }
+     if(s.energy>=1)action('shift')
+     frame(prev+50)
+   }
+   keys.clear()
+   return {report,paused,gates:data.gates,crystals:data.crystals}
+ },
  settings(){return [data.music,data.mood,data.guide,data.quality,data.shake ]},
 }
 `
@@ -280,6 +297,101 @@ try {
   await pinch('touchEnd', [])
   assert((await step()).zoom < flight.zoom)
   console.log('Rin, Koyo, Nami, travel, Tidewings and touch zoom passed.')
+
+  await key('g')
+  assert(await p.isDisabled('#takeOff'))
+  await key('Escape')
+  await p.reload()
+  await step(2)
+  for (const island of [0, 1]) {
+    if (island) {
+      await key('v')
+      await click('#sail')
+    }
+    const before = await step(2)
+    await key('g')
+    await click('#takeOff')
+    await step(55)
+    await key('Shift')
+    const boosting = await step()
+    assert(boosting.race.speed > 0 && boosting.race.boost > 0)
+    await key('Escape')
+    assert.equal((await step(30)).race.elapsed, boosting.race.elapsed)
+    await click('#return')
+    const result = await p.evaluate(() => test.flyCourse(true))
+    assert.equal(result.paused, 'finish')
+    assert.equal(result.gates[island], 14)
+    assert.equal(result.crystals, before.crystals + 3)
+    assert.equal(result.report.earned, 3)
+    assert(result.report.unlocked)
+    await click('#takeOff')
+    const missed = await p.evaluate(() => test.flyCourse(false))
+    assert(missed.report.hits < 8)
+    assert.equal(missed.crystals, result.crystals)
+    assert(missed.report.score > result.report.score)
+    await click('#land')
+    const landed = await step()
+    assert.equal(landed.race, undefined)
+    assert.deepEqual(landed.player, before.player)
+    assert.equal(landed.times[island], result.report.score)
+    console.log('Course', island + 1, 'passed in', result.report.score, 'seconds')
+  }
+  await key('b')
+  await click('#relics')
+  assert(await p.isDisabled('#relic-amber'))
+  await click('#relic-feather')
+  assert.equal((await step()).relic, 'feather')
+  await key('Escape')
+  await key('Shift')
+  assert((await step()).stamina > 0.87)
+  await step(15)
+  await key('Escape')
+  await click('#backups')
+  const download = p.waitForEvent('download')
+  await click('#downloadSave')
+  const file = await (await download).path()
+  const archive = readFileSync(file)
+  assert.equal(JSON.parse(archive).progress.relic, 'feather')
+  const upload = (buffer) =>
+    p.setInputFiles('#chooseSave', { name: 'save.json', mimeType: 'application/json', buffer })
+  await upload(Buffer.from('{"game":"Starfall","version":1,"progress":{"stage":999}}'))
+  await p.waitForFunction(
+    () =>
+      document.querySelector('#saveMessage')?.textContent.includes('invalid') ||
+      document.querySelector('#saveMessage')?.textContent.includes('unchanged'),
+  )
+  assert.equal((await step()).relic, 'feather')
+  await click('#settings')
+  await click('#reset')
+  await click('#confirm')
+  assert.equal((await step()).relic, '')
+  await key('Escape')
+  await click('#backups')
+  await upload(archive)
+  await p.waitForSelector('#restoreSave')
+  await click('#cancelSave')
+  assert(!(await step()).rin)
+  await upload(archive)
+  await p.waitForSelector('#restoreSave')
+  await click('#restoreSave')
+  await p.reload()
+  const imported = await step()
+  assert(imported.rin && imported.dragon && imported.koyo && imported.active === 3)
+  assert.deepEqual(imported.gates, [14, 14])
+  assert.equal(imported.relic, 'feather')
+  console.log('Relics, invalid import, cancelled import, backup and restore passed.')
+  await key('v')
+  await click('#sail')
+  await p.evaluate(() => test.above(0))
+  assert((await step()).glide)
+  await key('j')
+  assert((await step()).diving !== null)
+  const landing = await step(12)
+  assert(!landing.air && landing.alive === 0, JSON.stringify(landing))
+  assert.equal(landing.focus, 'shrine')
+  await key('f')
+  assert.equal((await step()).stage, 1)
+  console.log('Plunging strike cleared the guard group.')
   assert.deepEqual(errors, [])
   console.log('Movement, gliding, inventory, combat, victory, persistence and retry passed.')
 } finally {

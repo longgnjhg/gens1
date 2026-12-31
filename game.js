@@ -1,9 +1,11 @@
+import { beginFlight, skyWhale, medals, tracks, raceTime } from './flight.js'
+import { fresh, readSave, backup, previewBackup, relics } from './progress.js'
 import { east, harbor, rin, pool, bells, koyoGoal, buildKoyo } from './koyo.js'
 import { dragon, mask, waveEffect, makeBolt } from './storm.js'
 import song from './assets/aster.mp3'
 import { court, treasure, sentinel, windCurrents, springs } from './aster.js'
 import { makeGuide } from './atmosphere.js'
-import { impactZone, enchantments } from './combat.js'
+import { impactZone, enchantments, crests } from './combat.js'
 import * as T from 'three'
 import {
   V,
@@ -80,7 +82,7 @@ function view() {
   camera.lookAt(player.x, player.y + 1.57, player.z)
   camera.updateMatrixWorld()
 }
-import { initHud, map, icon, bearing } from './hud.js'
+import { initHud, map, icon, bearing, flightHud } from './hud.js'
 initHud()
 const hud = $('hud'),
   keys = new Set(),
@@ -89,44 +91,27 @@ const hud = $('hud'),
   fx = [],
   shrines = [],
   saveKey = 'starfall-v1'
-const initial = {
-  koyo: false,
-  rin: false,
-  bells: [],
-  dragon: false,
-  hero: 0,
-  music: true,
-  mood: 0,
-  guide: true,
-  shake: true,
-  opened: [],
-  clear: false,
-  stage: 0,
-  collected: [],
-  heals: 3,
-  crystals: 0,
-  power: 0,
-  sound: true,
-  quality: true,
-}
-let data = { ...initial }
+let data = fresh(),
+  storageOK = true,
+  pendingSave = null
 try {
-  const persisted = JSON.parse(localStorage.getItem(saveKey))
-  if (persisted && Number.isInteger(persisted.stage) && persisted.stage >= 0 && persisted.stage <= 3) {
-    for (const k of Object.keys(initial)) {
-      const v = persisted[k]
-      if (Array.isArray(initial[k]) ? Array.isArray(v) : typeof initial[k] === typeof v) data[k] = v
-    }
-    data.bells = [0, 1, 2].slice(0, Math.min(data.bells.length, 3))
-    if (!Number.isInteger(data.hero) || data.hero < 0 || data.hero > (data.rin ? 3 : 2)) data.hero = 0
-    if (![0, 1, 2].includes(data.mood)) data.mood = 0
-  }
-} catch {}
+  const saved = localStorage.getItem(saveKey)
+  if (saved) data = readSave(JSON.parse(saved))
+} catch {
+  storageOK = false
+}
 function save() {
   try {
     localStorage.setItem(saveKey, JSON.stringify(data))
-  } catch {}
+    storageOK = true
+  } catch {
+    storageOK = false
+  }
 }
+const whale = skyWhale(scene),
+  aura = crests(scene)
+let diving = null
+let flight, landing, report
 const currents = windCurrents(scene, height),
   chests = treasure(scene, height),
   guide = makeGuide(scene),
@@ -473,6 +458,8 @@ function warp(place, enter = false) {
   save()
 }
 function clearCombat() {
+  diving = null
+  aura.clear()
   streak = hitUntil = 0
   bolt.clear()
   effects.clear()
@@ -567,17 +554,27 @@ function ringBell() {
   nextMap = 0
   save()
 }
-function attack(kind) {
-  if (paused || cd[active][kind] > 0) return
+function attack(kind, drop = 0) {
+  if (diving !== null) return
+  if (paused || flight || cd[active][kind] > 0) return
   if (lock > 0) {
     if (kind !== 2 && lock < 0.42) queued = kind
     return
   }
   queued = null
-  const basic = kind === 2,
+  if (kind === 2 && air && player.y - height(player.x, player.z) > 1.16) {
+    diving = player.y
+    glide = false
+    vy = -19
+    strike = 0
+    dash = 0
+    sfx(880, 111, 0.42, 'triangle')
+    return
+  }
+  const basic = kind === 2 && drop === 0,
     burst = kind === 0,
     c = party[active].color
-  if (!basic) cd[active][kind] = burst ? 14 : 4.8
+  if (!basic && !drop) cd[active][kind] = burst ? 14 : 4.8
   lock = basic ? 0.32 : burst ? 0.68 : 0.41
   strike = 0.32
   if (basic) {
@@ -591,6 +588,12 @@ function attack(kind) {
   let r = basic ? 3.4 : burst ? 10 : 6.4
   const storm = active === 3
   if (storm) r = basic ? 10 : burst ? 15 : 12
+  if (drop) {
+    r = Math.min(7.5, 4.4 + drop * 0.27)
+    shake = 0.124
+    sfx(123, 39, 0.42, 'triangle', 0.11)
+    toast('Plunge  ·  ' + party[active].element)
+  }
   const targets = foes
     .filter((e) => e.hp > 0 && dist(e.p) < r && Math.abs(e.p.y - player.y) < 4)
     .sort((a, b) => dist(a.p) - dist(b.p))
@@ -608,6 +611,7 @@ function attack(kind) {
     sfx(727, 59, 0.16, 'sawtooth', 0.019)
   } else ring(player, basic ? '#fff0bc' : c, r, basic ? 0.28 : 0.61, basic ? 'slash' : 'pulse')
   if (!basic) {
+    aura.add(player, active, burst || drop >= 6)
     effects.cast(player, storm ? 4 : active, burst ? 90 : 42, r * 0.75)
     if (burst) toast(party[active].burst)
   }
@@ -615,14 +619,15 @@ function attack(kind) {
     ring(player, '#fff6ce', r * 0.74, 0.83)
     shake = 0.14
   }
-  if (!basic && active === 2) {
+  if (!basic && !drop && active === 2) {
     let h = Math.min(maxHp() - hp, burst ? 430 : 135)
     hp = Math.min(maxHp(), hp + h)
     if (h) floating(player, '+' + h, c)
   }
   for (let e of targets) {
     let hit = Math.round(
-      (basic ? 55 + chain * 12 : burst ? 275 : 126) * (1 + data.power * 0.23 + data.stage * 0.11),
+      (drop ? Math.min(375, 95 + drop * 21) : basic ? 55 + chain * 12 : burst ? 275 : 126) *
+        (1 + data.power * 0.23 + data.stage * 0.11),
     )
     if (!basic) {
       if (e.mark > 0 && e.element !== active) {
@@ -632,6 +637,11 @@ function attack(kind) {
             : ['', 'Shatter', 'Wildfire', 'Blizzard'][active + e.element]
         floating(e.p, reaction, c, 3.2)
         hit *= 2
+        if (data.relic === 'petal' && hp < maxHp()) {
+          const restored = Math.min(maxHp() - hp, 80)
+          hp += restored
+          floating(player, '+' + restored, '#80ffb1')
+        }
         e.mark = 0
         ring(e.p, c, 2.7)
       } else {
@@ -648,6 +658,8 @@ function attack(kind) {
       if (active === 1) e.chill = burst ? 4 : 2.4
     }
     if (storm && basic) hit = Math.round(hit * 0.73)
+    if (data.relic === 'sun' && basic && chain === 2) hit = Math.round(hit * 1.65)
+    if (data.relic === 'azure' && burst) hit = Math.round(hit * 1.25)
     if (e.animate && !e.rage && e.hp - hit <= e.max * 0.5) {
       hit = e.hp - e.max * 0.5
       e.surge = false
@@ -683,7 +695,7 @@ function attack(kind) {
       sfx(720, 193, 0.42)
     }
   }
-  if (!basic) ringBell()
+  if (!basic && !drop) ringBell()
 }
 function hurt(e, zone) {
   let p = zone.root.position
@@ -698,13 +710,15 @@ function takeHit(e) {
       dodgeTime = 0
       cd[active][1] = 0
       stamina = 1
-      toast('Perfect dodge  ·  Skill ready')
+      if (data.relic === 'lantern') cd[active][0] = 0
+      toast(data.relic === 'lantern' ? 'Perfect dodge  ·  Burst ready' : 'Perfect dodge  ·  Skill ready')
       effects.cast(player, 3, 38, 2.4)
       sfx(290, 1280, 0.42)
     }
     return
   }
   let damage = e.animate ? (e.rage ? 325 : 260) : e.boss ? 238 : 92 + data.stage * 18
+  if (data.relic === 'amber') damage = Math.round(damage * 0.85)
   hp = Math.max(0, hp - damage)
   inv = 0.69
   shake = 0.17
@@ -887,6 +901,7 @@ function clearInput() {
 }
 function closePanel() {
   if (hp <= 0) return
+  if (paused === 'finish') endFlight()
   if (paused === 'win') {
     warp(data.koyo ? harbor : sites[2])
     trial = false
@@ -909,7 +924,90 @@ function heal() {
   toast('Healing tonic used')
   closePanel()
 }
+function startFlight() {
+  if (!flight) landing = { p: player.clone(), yaw, angle, pitch }
+  flight = beginFlight(scene, Number(data.koyo))
+  clearCombat()
+  hud.classList.add('flying')
+  $('raceUI').hidden = false
+  $('toast').style.opacity = 0
+  shadow.visible = false
+  shake = 0
+  guide(time, 0, player, yaw, false)
+  paused = ''
+  closePanel()
+  sfx(170, 760, 0.36)
+}
+function endFlight() {
+  flight.close()
+  flight = null
+  hud.classList.remove('flying')
+  $('raceUI').hidden = true
+  player.copy(landing.p)
+  yaw = landing.yaw
+  angle = landing.angle
+  pitch = landing.pitch
+  models[active].root.rotation.set(0, angle, 0, 'XYZ')
+  clearCombat()
+  nextMap = 0
+  paused = ''
+}
+function fly(dt) {
+  const s = flight.state
+  const dx = pressed('d') + pressed('arrowright') - pressed('a') - pressed('arrowleft') + stickX
+  const dy = pressed('w') + pressed('arrowup') - pressed('s') - pressed('arrowdown') - stickY
+  flight.step(dt, dx, dy, (pass, perfect) => {
+    if (pass) {
+      effects.cast(player, perfect ? 3 : 2, 42, 2.56)
+      sfx(450, perfect ? 1700 : 1210, 0.27)
+    } else sfx(189, 89, 0.2, 'triangle')
+  })
+  flight.draw(player, camera, models[active], time, data.dragon)
+  landscape(time, camera, player, !data.quality, data.mood)
+  if (data.koyo) coast.update(time, camera, player, data)
+  effects.step(dt)
+  flightHud(flight, raceTime(s.elapsed || 0.001))
+  renderer.render(scene, camera)
+  if (!s.done) return
+  const previous = data.times[s.index],
+    last = data.gates[s.index]
+  const reward = medals(s.hits) - medals(last)
+  report = {
+    ...s,
+    record: !previous || s.score < previous,
+    earned: Math.max(0, reward),
+    unlocked: last < 8 && s.hits >= 8,
+  }
+  if (report.record) data.times[s.index] = s.score
+  data.gates[s.index] = Math.max(s.hits, last)
+  data.crystals += report.earned
+  save()
+  sfx(410, 1150, 0.5)
+  openPanel('finish')
+}
+function restoreSave() {
+  if (!pendingSave) return
+  data = pendingSave
+  pendingSave = null
+  arena = trial = false
+  $('voyage').hidden = false
+  wave.root.visible = false
+  focus = null
+  pitch = 0.105
+  zoom = 5.6
+  recenter = false
+  nextMap = 0
+  loot.forEach((o, i) => (o.visible = !data.collected.includes(i)))
+  region(data.koyo)
+  switchHero(data.hero, true)
+  quality()
+  resumePoint()
+  save()
+  closePanel()
+  toast('Journey restored')
+}
 function openPanel(id) {
+  if (flight && id !== 'finish') id = 'racePause'
   clearInput()
   paused = id
   $('modal').hidden = false
@@ -929,7 +1027,114 @@ function openPanel(id) {
   const intro = '<div class="villageArt" role="img" aria-label="Koyo and its guardian Nami"></div>'
   $('panel').className = id === 'm' ? 'atlas' : ''
   let html = ''
-  if (id === 'voyage') {
+  const route = Number(data.koyo)
+  const stars = (n) =>
+    '<div class="medals">' +
+    [1, 2, 3].map((v) => '<i class="' + (medals(n) >= v ? 'gold' : '') + '">★</i>').join('') +
+    '</div>'
+  const relicName = route ? 'Thunder pearl' : 'Wind feather'
+  const banner =
+    '<div class="raceBanner">' +
+    icon('wings') +
+    '<h3>' +
+    tracks[route] +
+    '</h3><span>' +
+    (route ? 'Koyo' : 'Aster') +
+    ' &nbsp; · &nbsp; 14 gates</span></div>'
+  if (id === 'g') {
+    html =
+      heading('Sky races') +
+      banner +
+      '<p>Steer with WASD, arrow keys or the joystick. Move up to climb. Follow the small guide to line up with each gate.</p>' +
+      '<p>Press Shift or tap Boost for extra speed. Gates recharge it. Each miss adds two seconds.</p>' +
+      row('Best time', raceTime(data.times[route])) +
+      row('Best run · ' + data.gates[route] + ' gates', stars(data.gates[route])) +
+      '<p>Earn a star at 4, 8 and 12 gates. ' +
+      (data.gates[route] >= 8 ? relicName + ' unlocked.' : 'Pass 8 to unlock the ' + relicName + '.') +
+      '</p>' +
+      unavailable +
+      (air ? '<p>Land before starting a race.</p>' : '') +
+      btn('takeOff', 'Start race', inFight || air) +
+      btn('cross', 'Change island')
+  } else if (id === 'racePause') {
+    html =
+      heading('Race paused') +
+      banner +
+      '<p>Steer into the rings and use Shift or Boost when charged. Restarting or leaving this race discards this run.</p>' +
+      btn('return', 'Resume') +
+      btn('takeOff', 'Restart') +
+      btn('land', 'Leave race')
+  } else if (id === 'finish') {
+    html =
+      heading(report.record ? 'New best time' : 'Finish line') +
+      banner +
+      stars(report.hits) +
+      row('Gates cleared', report.hits + ' / 14') +
+      row('Flight time', raceTime(report.elapsed)) +
+      row('Miss penalty', '+' + 2 * (14 - report.hits) + ' s') +
+      row('Final time', raceTime(report.score)) +
+      row('Best time', raceTime(data.times[route])) +
+      (report.earned ? row('Sky crystals', '+' + report.earned) : '') +
+      (report.unlocked ? '<p>' + relicName + ' unlocked. Equip it in the travel bag.</p>' : '') +
+      btn('takeOff', 'Race again') +
+      btn('land', 'Return to island')
+  } else if (id === 'relics') {
+    html =
+      heading('Party relics') +
+      '<p>Equip one relic to give the whole party its effect.</p><div class="relicGrid">' +
+      relics
+        .map((r) => {
+          const current = data.relic === r.id,
+            locked = !r.ready(data)
+          return (
+            '<button id="relic-' +
+            r.id +
+            '" aria-pressed="' +
+            current +
+            '" ' +
+            (locked ? 'disabled' : '') +
+            '>' +
+            icon(r.icon) +
+            '<strong>' +
+            r.name +
+            '</strong><span>' +
+            r.effect +
+            '</span><em>' +
+            (locked ? r.goal : current ? 'Equipped · Remove' : 'Equip') +
+            '</em></button>'
+          )
+        })
+        .join('') +
+      '</div>' +
+      btn('bag', 'Travel bag')
+  } else if (id === 'backup') {
+    pendingSave = null
+    html =
+      heading('Save files') +
+      '<p>Download your quests, party, race records and settings. To continue on another device, open Starfall there and import this file.</p>' +
+      row('Aster shrines', data.stage + ' / 3') +
+      row('Koyo bells', data.bells.length + ' / 3') +
+      row('Sky crystals', data.crystals) +
+      '<p id="saveMessage" role="status">' +
+      (storageOK
+        ? 'Saves stay in this browser.'
+        : 'Automatic saving is unavailable. Download a copy before leaving.') +
+      '</p>' +
+      '<input id="chooseSave" type="file" accept=".json,application/json" hidden>' +
+      btn('downloadSave', 'Download save') +
+      btn('uploadSave', 'Import save') +
+      btn('settings', 'Settings')
+  } else if (id === 'loadSave' && pendingSave) {
+    html =
+      heading('Restore journey?') +
+      '<p>Restoring this file will replace your current journey on this device.</p>' +
+      row('Island', pendingSave.koyo ? 'Koyo' : 'Aster') +
+      row('Aster shrines', pendingSave.stage + ' / 3') +
+      row('Koyo bells', pendingSave.bells.length + ' / 3') +
+      row('Sky crystals', pendingSave.crystals) +
+      btn('restoreSave', 'Restore journey') +
+      btn('cancelSave', 'Cancel')
+  } else if (id === 'voyage') {
     html =
       heading('The crossing') +
       intro +
@@ -1027,7 +1232,9 @@ function openPanel(id) {
         ['Camera', 'Drag  /  arrow keys'],
         ['Zoom', 'Mouse wheel  /  pinch'],
         ['Attack', 'Click or hold J'],
+        ['Plunging strike', 'Attack while gliding'],
         ['Skill  /  burst', 'E  /  Q'],
+        ['Sky races', 'G'],
         ['Switch hero', '1  2  3  4'],
         ['Travel between regions', 'V'],
         ['Jump  /  glide', 'Space  /  twice'],
@@ -1092,6 +1299,7 @@ function openPanel(id) {
         .map(([i, n, t]) => '<div>' + icon(i) + '<strong>' + n + '</strong>' + t + '</div>')
         .join('') +
       '</div>' +
+      row('Party relic', btn('relics', relics.find((r) => r.id === data.relic)?.name || 'Choose relic')) +
       row('Weapon bonus', '+' + data.power * 23 + '%') +
       row('Glider', data.dragon ? 'Tidewings · +29% speed' : 'Skyfeather') +
       '<p>Use a tonic to restore up to 450 HP or spend three crystals to increase party damage by 23%.</p>' +
@@ -1117,14 +1325,44 @@ function openPanel(id) {
       row('Companion', btn('guidePet', data.guide ? 'On' : 'Off')) +
       row('Camera shake', btn('shake', data.shake ? 'On' : 'Off')) +
       row('Graphics', btn('quality', data.quality ? 'High' : 'Performance')) +
+      row('Save files', btn('backups', 'Manage')) +
       row('How to play', btn('guide', 'Controls')) +
-      '<p>Quest progress and items save automatically on this device.</p>' +
+      '<p>' +
+      (storageOK
+        ? 'Quest progress saves automatically in this browser.'
+        : 'Automatic saving is unavailable. Download a save before leaving.') +
+      '</p>' +
       btn('return', 'Resume') +
       (arena ? btn('leave', data.koyo ? 'Leave lake' : 'Leave court') : '') +
       btn('reset', 'New journey')
   }
   $('content').innerHTML = html
   $('content').scrollTop = 0
+  if (id === 'relics')
+    for (const r of relics) {
+      $('relic-' + r.id).onclick = () => {
+        if (!r.ready(data)) return
+        data.relic = data.relic === r.id ? '' : r.id
+        sfx(526, 1190)
+        save()
+        openPanel('relics')
+      }
+    }
+  if (id === 'backup')
+    $('chooseSave').onchange = async (e) => {
+      const file = e.target.files[0]
+      if (!file) return
+      try {
+        const preview = await previewBackup(file)
+        if (!e.target.isConnected) return
+        pendingSave = preview
+        openPanel('loadSave')
+      } catch {
+        if (e.target.isConnected)
+          $('saveMessage').textContent = 'This file is not a valid Starfall save. Your journey is unchanged.'
+        e.target.value = ''
+      }
+    }
   if (id === 'm') {
     map($('large'), player, yaw, 116, data, loot, foes, arena)
     travel.forEach(
@@ -1153,6 +1391,22 @@ function openPanel(id) {
       }
   }
   for (let [el, fn] of Object.entries({
+    takeOff: () => {
+      if (flight || (!inFight && !air)) startFlight()
+    },
+    land: () => {
+      endFlight()
+      closePanel()
+    },
+    cross: () => openPanel('voyage'),
+    bag: () => openPanel('b'),
+    relics: () => openPanel('relics'),
+    backups: () => openPanel('backup'),
+    settings: () => openPanel('escape'),
+    downloadSave: () => backup(data),
+    uploadSave: () => $('chooseSave').click(),
+    cancelSave: () => openPanel('backup'),
+    restoreSave,
     sail: () => {
       if (!inFight) {
         warp(data.koyo ? start : harbor)
@@ -1197,10 +1451,7 @@ function openPanel(id) {
       arena = trial = false
       $('voyage').hidden = false
       data = {
-        ...initial,
-        bells: [],
-        opened: [],
-        collected: [],
+        ...fresh(),
         quality: data.quality,
         sound: data.sound,
         mood: data.mood,
@@ -1259,7 +1510,14 @@ function action(k) {
     if (k === 'escape' || k === paused) closePanel()
     return
   }
-  if (k === 'v') openPanel('voyage')
+  if (flight) {
+    if (k === 'escape') openPanel('racePause')
+    else if ((k === 'shift' || k === ' ') && flight.boost()) sfx(141, 790, 0.4, 'triangle')
+    return
+  }
+  if (diving !== null && k !== 'escape') return
+  if (k === 'g') openPanel('g')
+  else if (k === 'v') openPanel('voyage')
   else if (['m', 'b', 'escape', 'h', 'j'].includes(k)) openPanel(k)
   else if (k === 'c') {
     const nearby = foes.some((e) => e.hp > 0 && (arena || dist(e.p) < 11))
@@ -1275,11 +1533,11 @@ function action(k) {
       air = true
       sfx(155, 420, 0.23)
     } else glide = !glide
-  } else if (k === 'shift' && stamina > 0.21 && dash <= 0) {
+  } else if (k === 'shift' && stamina >= (data.relic === 'feather' ? 0.126 : 0.21) && dash <= 0) {
     const x = pressed('d') - pressed('a') + stickX,
       z = pressed('s') - pressed('w') + stickY
     if (Math.hypot(x, z) > 0.06) angle = yaw + Math.atan2(-x, -z)
-    stamina -= 0.21
+    stamina -= data.relic === 'feather' ? 0.126 : 0.21
     dash = 0.24
     inv = 0.39
     dodgeTime = 0.31
@@ -1321,7 +1579,7 @@ function fingerSpan() {
   return Math.hypot(drag.x - pinch.x, drag.y - pinch.y)
 }
 world.onpointerdown = (e) => {
-  if (paused || pinch) return
+  if (paused || pinch || flight) return
   if (drag) {
     if (e.pointerType !== 'touch') return
     world.setPointerCapture(e.pointerId)
@@ -1399,7 +1657,7 @@ function move(dt) {
     z = pressed('s') - pressed('w') + stickY
   let len = Math.hypot(x, z)
   if (len > 0.06 && strike < 0.19 && dash <= 0) angle = yaw + Math.atan2(-x, -z)
-  if (glide) stamina = Math.max(0, stamina - dt * 0.16)
+  if (glide) stamina = Math.max(0, stamina - dt * (data.relic === 'feather' ? 0.096 : 0.16))
   else if (!air && dash <= 0) stamina = Math.min(1, stamina + dt * 0.175)
   if (stamina === 0) glide = false
   run = T.MathUtils.damp(run, Math.min(1, len), 13, dt)
@@ -1451,6 +1709,12 @@ function move(dt) {
       vy = 0
     }
   } else player.y = y
+  if (diving !== null && !air) {
+    const drop = Math.max(1, diving - player.y)
+    diving = null
+    lock = 0
+    attack(2, drop)
+  }
   const m = models[active]
   m.root.position.copy(player)
   if (data.koyo && player.y < 0) {
@@ -1470,6 +1734,7 @@ function move(dt) {
     dash,
     data.dragon,
     data.koyo && player.y < 0 && !air,
+    diving !== null,
   )
 }
 function label(id, msg) {
@@ -1477,6 +1742,7 @@ function label(id, msg) {
   if (node.textContent !== String(msg)) node.textContent = msg
 }
 function updateHud() {
+  $('skyDiving').hidden = !glide || diving !== null || player.y - height(player.x, player.z) < 1.16
   const stage = data.stage,
     s = sites[stage],
     alive = foes.filter((e) => e.hp > 0).length
@@ -1579,6 +1845,7 @@ function updateHud() {
       gate: data.clear ? 'Rematch · Sun Court' : 'Ascend to Sun Court',
       shrine: 'Awaken shrine',
     }[focus.type]
+  $('race').hidden = arena
   $('boss').hidden = !arena || !alive
   if (arena && alive) {
     const e = foes[0]
@@ -1651,6 +1918,11 @@ function frame(now) {
   prev = now
   if (paused) return
   time += dt
+  whale(time, data.koyo)
+  if (flight) {
+    fly(dt)
+    return
+  }
   for (let c of cd) {
     c[0] = Math.max(0, c[0] - dt)
     c[1] = Math.max(0, c[1] - dt)
@@ -1695,6 +1967,7 @@ function frame(now) {
   guide(time, dt, player, yaw, data.guide && !fighting)
   if (!data.koyo) chests.forEach((c) => c.update(time, data.opened.includes(c.id), dt))
   effects.step(dt)
+  aura.step(dt)
   bolt.step(dt)
   if (wave.root.visible && data.koyo && arena) wave.step(dt, player, () => takeHit(foes[0]))
   if (!paused) for (let e of foes) enemyStep(e, dt)

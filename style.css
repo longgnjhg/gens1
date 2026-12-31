@@ -295,7 +295,7 @@ kbd {
 #actions button.cool svg {
   opacity: 0.25;
 }
-em {
+#actions em {
   width: 0.71rem;
   height: 1rem;
   border-radius: 0.6rem;
@@ -1067,4 +1067,373 @@ button:focus-visible {
   #party.four .portrait {
     width: min(3.18rem, 8.48vh);
   }
+}
+/* The flight controls replace the adventuring controls for the duration of a run. */
+#race {
+  left: 12.26rem;
+  top: 5.12rem;
+  display: flex;
+  align-items: center;
+  gap: 0.41rem;
+  background: linear-gradient(120deg, #223b62d9, #39507c9e);
+  box-shadow: 0 1px 7px #283e6170;
+  border: 1px solid #ffe5a3;
+  padding: 0.35rem 0.87rem 0.35rem 0.51rem;
+  border-radius: 2rem;
+  font-size: 0.94rem;
+}
+#race svg {
+  width: 1.8rem;
+  height: 1.54rem;
+  color: #ffde84;
+}
+#hud.flying > :not(#raceUI, #modal, #stick) {
+  display: none;
+}
+#raceUI {
+  inset: 0;
+}
+#raceUI > * {
+  position: absolute;
+}
+#pauseFlight,
+#boost,
+#rGuide,
+.raceScore,
+#rSpeed {
+  background: linear-gradient(115deg, #152648d9, #284a6cad);
+  border: 1px solid #fff6d0bb;
+  box-shadow: 0 4px 12px #14223933;
+}
+#pauseFlight {
+  right: 2.1rem;
+  top: 2.1rem;
+  border-radius: 50%;
+  width: 3.3rem;
+  aspect-ratio: 1;
+  font-size: 1.5rem;
+}
+.raceScore {
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(24rem, 58vw);
+  top: 1.68rem;
+  padding: 0.62rem 1.3rem 0.98rem;
+  border-radius: 0.92rem;
+}
+.raceScore > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+#rClock {
+  font-size: 1.39rem;
+  font-variant-numeric: tabular-nums;
+}
+#rHits {
+  color: var(--cream);
+  font-size: 1.11rem;
+}
+#gateList {
+  padding: 0.69rem 0.26rem 0;
+}
+#gateList i {
+  width: 3%;
+  aspect-ratio: 1;
+  transform: rotate(45deg);
+  outline: 1px solid #fffee6c4;
+  background: #14233c99;
+}
+#gateList .passed {
+  background: #73fbe3;
+  box-shadow: 0 0 6px #49fcfb;
+}
+#gateList .current {
+  background: #ffce60;
+  outline: 2px solid #fff5c1;
+}
+#gateList .missed {
+  background: #fb8175;
+}
+#rGuide {
+  top: 1.7rem;
+  left: 2rem;
+  border-radius: 0.88rem;
+  width: min(12rem, 17vw);
+  text-align: center;
+  overflow: hidden;
+}
+#rScope {
+  width: 100%;
+  display: block;
+}
+#rHint {
+  display: block;
+  background: #17284177;
+  padding: 0.28rem 0.33rem;
+  color: #fff4c4;
+  font-size: 0.88rem;
+}
+#rCall {
+  top: 19%;
+  font: 2.2rem Alegreya;
+  color: #fff5c0;
+  left: 50%;
+  transform: translateX(-50%);
+  text-align: center;
+  text-shadow:
+    0 2px 5px #182538,
+    0 0 15px #13244f;
+}
+#rCall.counting {
+  font-size: 4.5rem;
+  top: 28%;
+}
+#rSpeed {
+  left: 50%;
+  bottom: 5%;
+  transform: translateX(-50%);
+  border-radius: 1.3rem;
+  font-size: 1.17rem;
+  padding: 0.44rem 1.2rem;
+  font-variant-numeric: tabular-nums;
+}
+#boost {
+  bottom: 3.8rem;
+  right: 3.4rem;
+  width: 6.4rem;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  padding: 0 0 0.39rem;
+  background:
+    radial-gradient(circle, #326983 12%, #143e58 61%, transparent 62%),
+    conic-gradient(#92fcf5 var(--charge), #15243f90 0);
+  box-shadow: 0 0 1.74rem #39ffe599;
+  font-size: 0.98rem;
+}
+#boost svg {
+  width: 43%;
+  height: 37%;
+  margin: 0 auto 0.05rem;
+  color: #aafffc;
+}
+#boost kbd {
+  position: absolute;
+  bottom: -0.76rem;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 0.22rem 0.55rem;
+}
+#boost:disabled {
+  box-shadow: none;
+  filter: saturate(0.57);
+  cursor: default;
+}
+.raceBanner {
+  position: relative;
+  text-align: center;
+  color: white;
+  border-radius: 0.64rem;
+  background:
+    radial-gradient(ellipse at 60% 160%, #ffecae 15%, transparent 56%),
+    linear-gradient(155deg, #1e3061, #467fba 60%, #91dcd6);
+  padding: 0.74rem 0 1.1rem;
+  text-shadow: 0 2px 3px #141f44b3;
+  isolation: isolate;
+  overflow: hidden;
+}
+.raceBanner:before,
+.raceBanner:after {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  background: #acf4fa4d;
+  clip-path: polygon(0 10%, 24% 68%, 17% 65%, 60% 100%, 86% 46%, 81% 50%, 100% 19%, 100% 100%, 0 100%);
+}
+.raceBanner:after {
+  transform: translateY(26%) scaleX(-1);
+  background: #fffaf3a6;
+}
+.raceBanner h3 {
+  margin: -0.23rem 0 0;
+  font-size: 1.86rem;
+}
+.raceBanner span {
+  font-size: 0.9rem;
+}
+.raceBanner svg {
+  color: #ffe097;
+  width: 4rem;
+  height: 3.1rem;
+  margin: auto;
+}
+.medals {
+  display: flex;
+  gap: 0.48rem;
+  justify-content: center;
+}
+.medals i {
+  font: 1.6rem/1.4 sans-serif;
+  color: #cdc5b3;
+}
+.medals .gold {
+  color: #f6ac2f;
+  text-shadow: 0 1px 1px #ac6211;
+}
+#content #takeOff,
+#content #downloadSave {
+  background: linear-gradient(140deg, #197b7b, #214969);
+}
+#content #restoreSave {
+  background: #98394a;
+}
+.relicGrid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.65rem;
+  padding: 0.25rem 0.31rem;
+}
+#content .relicGrid button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.36rem;
+  padding: 0.73rem 0.61rem;
+  border-radius: 0.61rem;
+  background: #e9e4da;
+  color: #2c3854;
+  font-size: 0.9rem;
+  margin: 0;
+  border: 1px solid #cdbf9e;
+}
+#content .relicGrid strong {
+  font: 1.19rem Alegreya;
+}
+#content .relicGrid svg {
+  width: 2.62rem;
+  height: 2.62rem;
+  color: #fff6ce;
+  padding: 0.4rem;
+  background: #455e88;
+  border: 2px solid #fff0b5;
+  border-radius: 50%;
+}
+#content .relicGrid em {
+  font: 0.85rem Nunito;
+  margin-top: auto;
+  color: #016561;
+}
+#content .relicGrid button:disabled {
+  opacity: 0.76;
+  filter: grayscale(0.82);
+  cursor: default;
+  scale: 1;
+}
+#content .relicGrid [aria-pressed='true'] {
+  background: #d0f3ec;
+  box-shadow: 0 0 0 2px #149482;
+}
+#content .relicGrid [aria-pressed='true'] svg {
+  background: #197a79;
+}
+@media (pointer: coarse), (max-width: 720px) {
+  #race {
+    left: 10.58rem;
+    top: 4.88rem;
+  }
+  #boost {
+    bottom: 4rem;
+    right: 2rem;
+  }
+  #boost kbd {
+    display: none;
+  }
+  #pauseFlight {
+    right: 1.44rem;
+    top: 1.54rem;
+  }
+}
+@media (max-aspect-ratio: 4/5) {
+  #race {
+    left: 18.7rem;
+    top: 6.1rem;
+  }
+  #rGuide {
+    top: 8rem;
+    left: 1.2rem;
+    width: 9rem;
+  }
+  #rHint {
+    font-size: 0.8rem;
+  }
+  #rCall {
+    top: 22%;
+    font-size: 1.57rem;
+  }
+  #boost {
+    bottom: 7.25rem;
+    right: 1.6rem;
+    width: 7.32rem;
+  }
+  #rSpeed {
+    bottom: 2rem;
+  }
+  .raceScore {
+    width: 62vw;
+    top: 1.36rem;
+    padding: 0.48rem 0.9rem 0.89rem;
+    left: 45%;
+  }
+}
+@media (max-height: 480px) {
+  #rGuide {
+    width: 9rem;
+  }
+  #rCall {
+    top: 22%;
+  }
+  .raceScore {
+    top: 1rem;
+  }
+}
+
+#pauseFlight:before {
+  content: '';
+  display: block;
+  height: 42%;
+  width: 27%;
+  margin: auto;
+  box-sizing: border-box;
+  border-inline: 0.29rem solid #fff9dc;
+}
+#content .relicGrid em {
+  font-style: normal;
+}
+#content .relicGrid [aria-pressed='true'] em {
+  color: #135050;
+}
+#content .relicGrid button:disabled {
+  opacity: 0.88;
+}
+#content .relicGrid button:hover:not(:disabled) {
+  scale: 1.02;
+  filter: brightness(1.025);
+}
+#rGuide,
+#rCall,
+#rSpeed,
+.raceScore {
+  pointer-events: none;
+}
+#skyDiving {
+  position: absolute;
+  bottom: 18%;
+  left: 50%;
+  transform: translateX(-50%);
+  border-radius: 1.55rem;
+  background: #162a4eba;
+  padding: 0.46rem 1rem;
+  white-space: nowrap;
+  color: #fff6cc;
 }

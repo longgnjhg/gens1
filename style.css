@@ -893,3 +893,178 @@ button:focus-visible {
     top: 0.5rem;
   }
 }
+#voyage {
+  top: 2.18rem;
+  left: 12.26rem;
+  font-size: 0.94rem;
+  display: flex;
+  align-items: center;
+  gap: 0.51rem;
+  color: #fff7d7;
+  border: 1px solid #fff2cbcf;
+  padding: 0.4rem 0.96rem 0.4rem 0.65rem;
+  background: linear-gradient(110deg, #152c51bb, #29597e8a);
+  border-radius: 2rem;
+  box-shadow: 0 0.12rem 0.5rem #15294d35;
+}
+#voyage svg {
+  width: 1.5rem;
+  height: 1.5rem;
+}
+#voyage:after {
+  content: '›';
+  font-size: 1.38rem;
+  line-height: 1;
+}
+:root {
+  --koyo-art: url(assets/koyo.webp);
+}
+#content .villageArt {
+  width: 100%;
+  aspect-ratio: 2.14;
+  background: var(--koyo-art) right center / 150% auto;
+  border-radius: 0.48rem;
+  box-shadow: 0 0 0 1px #c9a756;
+  margin: 0.84rem 0;
+}
+#content .rinArt,
+.portrait.hero3 {
+  background: var(--koyo-art) left center / 300% 100%;
+}
+#content .rinArt {
+  width: 8rem;
+  aspect-ratio: 1;
+  margin: 0.48rem auto 0.68rem;
+  border: 3px solid #fff8e5;
+  outline: 2px solid #cc985b;
+  border-radius: 50%;
+}
+#content button#sail,
+#content button#join {
+  background: linear-gradient(150deg, #227677, #184b64);
+  color: #fff6d5;
+}
+#party.four {
+  top: 26%;
+  gap: clamp(0.53rem, 1.7vh, 0.96rem);
+}
+#party.four .portrait {
+  width: min(3.7rem, 9.82vh);
+}
+.east #quest {
+  background: linear-gradient(90deg, #4b234bc9, #35255688 55%, transparent);
+}
+@media (pointer: coarse), (max-width: 720px) {
+  #voyage {
+    left: 10.58rem;
+    top: 1.95rem;
+  }
+  #party.four {
+    top: 19%;
+    gap: 0.71rem;
+  }
+  #party.four .portrait {
+    width: 3.36rem;
+  }
+  #menu {
+    gap: 0.46rem;
+  }
+}
+@media (max-aspect-ratio: 4/5) {
+  #voyage {
+    top: 6.1rem;
+  }
+  #party.four {
+    top: 23%;
+  }
+  #party.four .portrait {
+    width: 3.61rem;
+  }
+}
+.eastKey span:nth-child(3) {
+  color: #735f9e;
+}
+.eastKey span:nth-child(5) {
+  color: #ed5e55;
+}
+#combo {
+  top: 44%;
+  left: 4.1%;
+  color: #ffeaa4;
+  font: italic 2.05rem Alegreya;
+  padding: 0 0.52rem 0.12rem;
+  min-width: 6.9rem;
+  transform: skew(-8deg);
+  background: linear-gradient(90deg, #21284188, transparent);
+}
+#combo span {
+  font: 1.01rem Nunito;
+  margin-left: 0.52rem;
+  color: #a9fff3;
+}
+#combo:not(.reward) span {
+  display: none;
+}
+#timer {
+  display: block;
+  height: 0.16rem;
+  background: linear-gradient(90deg, #ffb54e, #fff9ca);
+  transform-origin: left;
+}
+#party button {
+  position: relative;
+}
+#party button:not([data-wait=''])[data-wait]:after {
+  position: absolute;
+  right: 1.98rem;
+  top: -0.22rem;
+  content: attr(data-wait);
+  min-width: 1.53rem;
+  line-height: 1.53rem;
+  border-radius: 50%;
+  background: #18263fd4;
+  border: 1px solid #fbebbe;
+  font: 1rem/1.53rem Nunito;
+  color: #ffe89e;
+}
+@media (pointer: coarse), (max-width: 720px) {
+  #party button:not([data-wait=''])[data-wait]:after {
+    right: -0.24rem;
+  }
+  #combo {
+    font-size: 1.58rem;
+    top: 39%;
+    left: 1.2rem;
+    min-width: 5rem;
+  }
+  #combo span {
+    display: block;
+    font-size: 0.86rem;
+    margin: 0;
+  }
+}
+@media (max-aspect-ratio: 4/5) {
+  #boss {
+    top: max(5.76rem, 8.8%);
+    font-size: 1.3rem;
+  }
+  #boss:not([hidden]) ~ #toast {
+    top: max(14.1rem, 21%);
+  }
+}
+@media (max-height: 460px) {
+  #combo {
+    top: 46%;
+  }
+  #party.four {
+    top: 17%;
+    gap: 0.36rem;
+  }
+  #party.four i {
+    width: 1.17rem;
+    height: 1.17rem;
+  }
+  #party.four .portrait {
+    width: min(3.18rem, 8.48vh);
+  }
+}

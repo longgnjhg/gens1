@@ -31,6 +31,16 @@ export const party = [
     skill: 'Briar wind',
     burst: 'Springtide',
   },
+  {
+    name: 'Rin',
+    element: 'Storm',
+    color: '#c197ff',
+    cloth: 0x7630bc,
+    hair: 0x433371,
+    shade: 0x281b53,
+    skill: 'Arc flash',
+    burst: 'Tempest',
+  },
 ]
 export function makeHero(scene, index) {
   const { cloth, hair, shade, color } = party[index],
@@ -38,7 +48,7 @@ export function makeHero(scene, index) {
     gold = 0xffc760,
     ivory = 0xfff2d6,
     boot = 0x282037,
-    coat = [0x24203f, 0xe1f4ff, 0x103354][index],
+    coat = [0x24203f, 0xe1f4ff, 0x103354, 0x35285a][index],
     trim = 0x4d3047
   let root = group(scene),
     body = group(root, 0, 0.96, 0),
@@ -261,18 +271,64 @@ export function makeHero(scene, index) {
   diamond(blade, cloth, 0, 0, 0.03, 0.063, 0.106)
   bake(blade)
   const wings = group(body, 0, 0.43, 0.14)
-  for (let k of [-1, 1]) {
+  const feathers = []
+  for (const k of [-1, 1]) {
+    const hinge = group(wings)
+    const fan = group(hinge)
+    // Local Y is the span of each wing. The feathers fan out behind its leading edge.
+    fan.rotation.z = -pi / 2
     for (let j = 0; j < 8; j++) {
-      let x = (1.99 - 0.18 * j) * k,
-        y = 0.46 - j * 0.156
-      rod(wings, j % 2 ? ivory : 0x87edea, [0, 0, 0], [x, y, 0.32 + j * 0.08], 0.162, 0.002, 5)
+      const x = 2.18 - 0.187 * j,
+        y = 0.52 - j * 0.168,
+        z = 0.23 + j * 0.112
+      loft(
+        fan,
+        j % 2 ? ivory : 0x70dfeb,
+        [
+          [0, 0.16, 0.02, 0.086, 0.047],
+          [-y * 0.45 - 0.06, x * 0.52, z * 0.42, 0.17, 0.087],
+          [-y * 0.77 - 0.03, x * 0.81, z * 0.7, 0.122, 0.065],
+          [-y, x, z, 0.003, 0.003],
+        ],
+        6,
+      )
     }
-    rod(wings, gold, [0, 0, 0.1], [k * 1.81, 0.433, 0.32], 0.105, 0.02)
+    const base = bake(fan)
+    const crest = group(hinge)
+    crest.rotation.z = -pi / 2
+    for (let j = 0; j < 9; j++) {
+      const x = 2.53 - 0.181 * j,
+        y = 0.82 - j * 0.228,
+        z = 0.32 + j * 0.103
+      loft(
+        crest,
+        [0x113e71, 0x0e91a3, 0x36edde][j % 3],
+        [
+          [0, 0.09, 0.04, 0.046, 0.024],
+          [-y * 0.43 - 0.13, x * 0.56, z * 0.4, 0.222, 0.074],
+          [-y * 0.61 - 0.065, x * 0.81, z * 0.73, 0.16, 0.057],
+          [-y, x, z, 0.001, 0.001],
+        ],
+        6,
+      )
+      rod(crest, 0xffe28b, [-y * 0.53 - 0.18, x * 0.6, z * 0.45 + 0.06], [-y, x, z], 0.023, 0.004, 5)
+    }
+    const tide = bake(crest)
+    const frame = group(hinge)
+    rod(frame, gold, [0, 0, 0.08], [0.92, 0.35, 0.22], 0.099, 0.076)
+    rod(frame, gold, [0.92, 0.35, 0.22], [2.07, 0.527, 0.32], 0.079, 0.014)
+    rod(frame, gold, [0.92, 0.35, 0.22], [1.31, 0.76, 0.23], 0.087, 0.006)
+    rod(frame, gold, [0.36, 0.12, 0.22], [1.21, -0.065, 0.52], 0.042, 0.011)
+    diamond(frame, gold, 0.89, 0.28, 0.349, 0.152, 0.256)
+    diamond(frame, 0x0c658d, 0.89, 0.28, 0.385, 0.088, 0.168)
+    bake(frame)
+    const glint = glow(hinge, 0x5bffff, 2.5, 0.78, 0.32, 0.79)
+    hinge.scale.x = k
+    feathers.push({ hinge, k, base, tide, glint })
   }
-  bake(wings)
   return {
     root,
-    animate(t, speed, air, attack, glide, chain, dash) {
+    animate(t, speed, air, attack, glide, chain, dash, enhanced = false, swimming = false) {
       const sweep = chain === 1 ? -1 : 1,
         torque = attack ? sweep * Math.cos(attack * pi) * 0.52 : 0
       body.rotation.y = -torque
@@ -286,6 +342,18 @@ export function makeHero(scene, index) {
       pony.rotation.x = -0.22 - speed * 0.46 + 0.086 * cos(t * 3)
       pony.rotation.z = 0.16 * sin(t * 2) - 0.09
       wings.visible = glide
+      if (glide) {
+        for (const { hinge, k, base, tide, glint } of feathers) {
+          hinge.rotation.z = k * (0.058 + 0.105 * sin(t * 3.7))
+          base.visible = !enhanced
+          tide.visible = glint.visible = enhanced
+        }
+      }
+      if (swimming) {
+        body.rotation.x = -0.75 - 0.27 * speed
+        body.position.y += 0.12
+      }
+      blade.visible = !swimming || !!attack
       for (let { hip, knee, k } of legs) {
         hip.rotation.x = air ? k * 0.38 : k * stride * 0.81 + 0.12 * speed
         knee.rotation.x = air ? -0.63 : -Math.max(0, cos(t * 12) * k) * speed * 1.13
@@ -294,6 +362,12 @@ export function makeHero(scene, index) {
         arm.rotation.z = glide ? k * 1.23 : 0.065 * k
         arm.rotation.x = -stride * 0.66 * k
         elbow.rotation.x = 0.14 + speed * 0.51
+        if (swimming && !attack) {
+          const stroke = t * 4.48 + (k === 1 ? 0 : pi)
+          arm.rotation.z = k * (0.87 + 0.34 * cos(stroke))
+          arm.rotation.x = 0.66 + speed * 1.82 * sin(stroke)
+          elbow.rotation.x = 0.36
+        }
         if (attack && k === 1) {
           arm.rotation.z = 0.24
           arm.rotation.x = 1.12 + 0.4 * sin(attack * pi)

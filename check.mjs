@@ -11,10 +11,10 @@ window.requestAnimationFrame=()=>{}
 renderer.render=()=>{}
 window.test={
  step(n=1){while(n--)frame(prev+50)},
- get state(){return {active,hp,arena,clear:data.clear,opened:data.opened.length,heals:data.heals,trial,boss:foes[0]?.hp,rage:foes[0]?.rage,wind:foes[0]?.wind,stage:data.stage,stamina,air,glide,paused,time,alive:foes.filter(e=>e.hp>0).length,player,focus:focus?.type,crystals:data.crystals,power:data.power}},
+ get state(){return {active,hp,arena,zoom,koyo:data.koyo,rin:data.rin,bells:data.bells.length,dragon:data.dragon,wave:wave.root.visible,streak,clear:data.clear,opened:data.opened.length,heals:data.heals,trial,boss:foes[0]?.hp,rage:foes[0]?.rage,wind:foes[0]?.wind,stage:data.stage,stamina,air,glide,paused,time,alive:foes.filter(e=>e.hp>0).length,player,focus:focus?.type,crystals:data.crystals,power:data.power}},
  target(i){const s=sites[i];player.set(s.x,height(s.x,s.z+1),s.z+1)},
  walk(i){
-   const s=sites[i],trace=[]
+   const s=data.koyo?objective():sites[i],trace=[]
    keys.add('w')
    for(let n=0;n<250&&dist(s)>1.8;n++){
     yaw=Math.atan2(player.x-s.x,player.z-s.z)
@@ -166,6 +166,12 @@ try {
   for (let toggle of ['music', 'mood', 'quality', 'guidePet', 'shake']) await click('#' + toggle)
   assert.deepEqual(await p.evaluate(() => test.settings()), [false, 1, false, false, false])
 
+  // A save from before Koyo must still restore the completed Aster campaign.
+  await p.evaluate(() => {
+    const earlier = JSON.parse(localStorage.getItem('starfall-v1'))
+    for (const key of ['koyo', 'rin', 'hero', 'dragon', 'bells']) delete earlier[key]
+    localStorage.setItem('starfall-v1', JSON.stringify(earlier))
+  })
   await p.reload()
   const loaded = await step()
   assert.equal(loaded.stage, 3)
@@ -180,6 +186,100 @@ try {
   assert.equal((await step(1600)).paused, 'down')
   await click('#retry')
   assert.equal((await step()).hp, 1000)
+
+  await key('4')
+  assert.notEqual((await step()).active, 3)
+  await key('v')
+  await click('#sail')
+  assert((await step()).koyo)
+  async function followMarker() {
+    const walk = await p.evaluate(() => test.walk())
+    assert(walk.dist < 2, JSON.stringify(walk))
+    return step()
+  }
+  assert.equal((await followMarker()).focus, 'rin')
+  await key('f')
+  await click('#join')
+  assert.equal((await step()).active, 3)
+  for (let i = 0; i < 3; i++) {
+    await key('4')
+    assert.equal((await followMarker()).alive, 1)
+    await key('e')
+    await step(10)
+    await p.keyboard.down('j')
+    assert((await step(40)).streak > 2)
+    const outcome = await step(100)
+    await p.keyboard.up('j')
+    assert.equal(outcome.alive, 0, JSON.stringify(outcome))
+    assert.equal(outcome.focus, 'bell')
+    await key('f')
+    assert.equal((await step()).bells, i + 1)
+    console.log('Bell', i + 1, 'restored')
+  }
+  assert.equal((await followMarker()).focus, 'dragon')
+  await key('f')
+  assert((await step()).arena)
+  await key('4')
+  let waveSeen = false
+  for (let n = 0; n < 30; n++) {
+    if ((await step(4)).wave) {
+      waveSeen = true
+      break
+    }
+  }
+  assert(waveSeen)
+  await step(6)
+  await key('Space')
+  const evaded = await step(18)
+  assert.equal(evaded.hp, 1000)
+  let tide = false
+  for (let n = 0; n < 24; n++) {
+    await key(['4', '3', '1', '2'][n % 4])
+    await key('e')
+    await step(10)
+    await key('q')
+    await step(15)
+    await p.keyboard.down('j')
+    end = await step(26)
+    await p.keyboard.up('j')
+    tide ||= end.rage
+    if (end.paused) break
+    if (end.hp < 740) await key('r')
+  }
+  assert(tide)
+  assert.equal(end.paused, 'win', JSON.stringify(end))
+  assert(end.dragon)
+  await click('#again')
+  assert((await step()).trial)
+  await key('Escape')
+  await click('#leave')
+  await p.reload()
+  const saved = await step()
+  assert(saved.rin && saved.bells === 3 && saved.dragon && saved.koyo)
+  await key('m')
+  await click('#sail')
+  assert(!(await step()).koyo)
+  await key('4')
+  assert.equal((await step()).active, 3)
+  await p.evaluate(() => test.spring())
+  assert.equal((await step()).focus, 'current')
+  await key('f')
+  const flight = await step(16)
+  const distance = await step(10)
+  assert(distance.glide)
+  const travel = Math.hypot(distance.player.z - flight.player.z, distance.player.x - flight.player.x)
+  assert(Math.abs(travel - 4.5) < 0.01)
+  const touch = await p.context().newCDPSession(p)
+  const pinch = (type, touchPoints) => touch.send('Input.dispatchTouchEvent', { type, touchPoints })
+  const fingers = (x) => [
+    { x: 510, y: 300, id: 1 },
+    { x, y: 300, id: 2 },
+  ]
+  await pinch('touchStart', fingers(710))
+  await pinch('touchMove', fingers(830))
+  await pinch('touchEnd', [])
+  assert((await step()).zoom < flight.zoom)
+  console.log('Rin, Koyo, Nami, travel, Tidewings and touch zoom passed.')
   assert.deepEqual(errors, [])
   console.log('Movement, gliding, inventory, combat, victory, persistence and retry passed.')
 } finally {

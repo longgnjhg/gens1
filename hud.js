@@ -1,8 +1,12 @@
+import { east, pool, harbor, bells, koyoGoal } from './koyo.js'
 import { court, caches, springs } from './aster.js'
 import { party } from './hero.js'
 import { height, road, trees, sites } from './world.js'
 import { pi, tau, cos, sin, clamp } from './shapes.js'
 const icons = {
+  storm: '<path fill="currentColor" d="M29 1 5 26l13-1-4 18L39 16l-14 2Z"/>',
+  sail: '<path fill="currentColor" d="M20 3 4 26h16zm4 0v23h15C34 15 30 10 24 3ZM2 29l6 8h28l6-8z"/><path d="M5 40q4-3 8 0t9 0t9 0t8 0" fill="none" stroke="currentColor" stroke-width="2"/>',
+
   tonic:
     '<path d="M15 2h14v5H15zM16 9h12v6a14 14 0 1 1-12 0z" fill="currentColor"/><circle cx="22" cy="28" r="11" fill="#db5262"/><path stroke="white" stroke-width="3" d="M22 21v14m-7-7h14"/>',
   crystal:
@@ -39,9 +43,10 @@ const $ = (id) => document.getElementById(id)
 export function initHud() {
   $('hud').innerHTML = `
  <button id="map" data-key="m" title="Island map (M)"><canvas id="mini" width="340" height="340"></canvas><b>N</b></button>
+ <button id="voyage" data-key="v" title="Travel between regions (V)">${icon('sail')}<span id="destination"></span></button>
  <div id="compass"><canvas id="bearing" width="680" height="76"></canvas></div>
  <div id="boss" hidden><span id="phase"></span><div><i id="bossLife"></i></div></div>
- <button id="quest" data-key="j">${icon('quest')}<div>Echoes of the Sky<span id="task"></span></div></button>
+ <button id="quest" data-key="j">${icon('quest')}<div><span id="questName">Echoes of the Sky</span><span id="task"></span></div></button>
  <div id="menu"><button data-key="r" id="tonic" title="Use tonic (R)">${icon('tonic')}<b id="dose"></b></button>${[
    ['book', 'j', 'Quest journal'],
    ['bag', 'b', 'Inventory'],
@@ -49,7 +54,8 @@ export function initHud() {
  ]
    .map(([n, k, l]) => '<button data-key="' + k + '" title="' + l + '">' + icon(n) + '</button>')
    .join('')}</div>
- <div id="party">${party.map((p, i) => `<button aria-label="Switch to ${p.name}" data-key="${i + 1}" style="--col:${p.color};--offset:${i * 50}%"><span>${p.name}</span><div class="portrait"><i>${icon(p.element.toLowerCase())}</i></div><kbd>${i + 1}</kbd></button>`).join('')}</div>
+ <div id="party">${party.map((p, i) => `<button aria-label="Switch to ${p.name}" data-key="${i + 1}" style="--col:${p.color};--offset:${i * 50}%"><span>${p.name}</span><div class="portrait hero${i}"><i>${icon(p.element.toLowerCase())}</i></div><kbd>${i + 1}</kbd></button>`).join('')}</div>
+ <div id="combo" hidden><strong id="comboCount"></strong><span>Skill −1s</span><i id="timer"></i></div>
  <div id="status"><div id="stats"><b id="level"></b><span id="hp"></span></div><div class="bar"><div id="life"></div></div><div id="stamina"></div></div>
  <button id="help" data-key="h">${icon('keys')}Controls</button>
  <div id="actions">${[
@@ -106,13 +112,14 @@ export function bearing(yaw, goal) {
   }
   g.restore()
 }
-let terrain
+let terrain, coastalMap
 export function map(canvas, player, yaw, scale, data, loot, enemies, arena) {
   const stage = data.stage,
     large = canvas.id === 'large'
-  const x = large ? 0 : player.x,
-    z = large ? -10 : player.z
-  if (!terrain) {
+  const x = large ? (data.koyo ? east : 0) : player.x,
+    z = large ? (data.koyo ? -3 : -10) : player.z
+  if (large && data.koyo) scale = 92
+  if (!data.koyo && !terrain) {
     terrain = document.createElement('canvas')
     terrain.width = terrain.height = 600
     const ctx = terrain.getContext('2d')
@@ -157,50 +164,6 @@ export function map(canvas, player, yaw, scale, data, loot, enemies, arena) {
   g.translate(w / 2, w / 2)
   g.scale(w / scale, w / scale)
   g.translate(-x, -z)
-  g.drawImage(terrain, -50, -50, 100, 100)
-  for (let { x, z } of springs) {
-    g.lineWidth = large ? 0.62 : 0.81
-    for (let i of [0, 1]) {
-      g.beginPath()
-      g.moveTo(x - 1, z + i)
-      g.lineTo(x, z + i - 0.91)
-      g.lineTo(x + 1, z + i)
-      g.strokeStyle = '#216478'
-      g.stroke()
-      g.strokeStyle = 'white'
-      g.translate(0, -0.33)
-      g.stroke()
-      g.translate(0, 0.33)
-    }
-  }
-  g.strokeStyle = '#f9e9be'
-  g.lineWidth = 0.35
-  g.fillStyle = '#586998'
-  g.beginPath()
-  g.arc(court.x, court.z, 11, 0, tau)
-  g.fill()
-  g.stroke()
-  g.beginPath()
-  g.arc(court.x, court.z, 7.4, 0, tau)
-  g.stroke()
-  g.fillStyle = '#fff3bb'
-  for (let k = 0; k < 8; k++) {
-    const a = (k * pi) / 4
-    g.beginPath()
-    g.arc(court.x + 9 * cos(a), court.z + 9 * sin(a), 0.55, 0, tau)
-    g.fill()
-  }
-  if (large) {
-    g.strokeStyle = '#fff4bead'
-    g.setLineDash([1, 1.2])
-    g.beginPath()
-    g.moveTo(0, 26)
-    for (let s of sites) g.lineTo(s.x, s.z)
-    g.lineTo(court.x, court.z)
-    g.stroke()
-    g.setLineDash([])
-  }
-
   function mark(u, v, c, r, n = 0) {
     g.save()
     g.translate(u, v)
@@ -222,26 +185,135 @@ export function map(canvas, player, yaw, scale, data, loot, enemies, arena) {
     }
     g.restore()
   }
-  loot.filter((o) => o.visible).forEach((o) => mark(o.position.x, o.position.z, '#55ebfc', 1.6))
-  enemies.filter((o) => o.hp > 0).forEach((o) => mark(o.p.x, o.p.z, '#ed5e55', 1.93))
-  sites.forEach((s, i) =>
-    mark(s.x, s.z, i === stage ? '#ffbe37' : i < stage ? '#45efc9' : '#78849c', 4.9, scale > 80 ? i + 1 : 0),
-  )
-  if (stage >= 3 && !arena && !data.clear) mark(sites[2].x, sites[2].z, '#ffd565', 5, large ? 3 : 0)
-  caches.forEach(({ x, z }, i) => {
-    if (!data.opened.includes(i)) mark(x, z, '#bc6635', 2.48)
-  })
-  if (large) {
-    g.font = 'bold 4.2px Alegreya,serif'
-    g.textAlign = 'center'
-    g.fillStyle = '#fff'
-    g.shadowColor = '#1d3753'
-    g.shadowBlur = 5
-    g.shadowOffsetY = 2
-    for (let s of [...sites, court]) {
-      const y = s === court ? s.z - 3 : s.z - 6.1
-      g.fillText(s.name, s.x, y)
-      g.fillText(s.name, s.x, y)
+  if (data.koyo) {
+    if (!coastalMap) {
+      coastalMap = document.createElement('canvas')
+      coastalMap.width = coastalMap.height = 600
+      const c = coastalMap.getContext('2d')
+      for (let i = 0; i < 600; i += 2)
+        for (let j = 0; j < 600; j += 2) {
+          let u = i / 6 - 50,
+            v = j / 6 - 50,
+            h = height(east + u, v)
+          if (h < 0) continue
+          c.fillStyle = h > 1.2 ? '#bc614a' : Math.min(Math.abs(v), Math.abs(u)) < 1.8 ? '#f7cf86' : '#75b281'
+          c.fillRect(i, j, 2, 2)
+        }
+      for (const [u, v] of [
+        [4, 25],
+        [-4, 25],
+        [5, 16],
+        [-5, 16],
+        [6, 5],
+        [-6, 5],
+        [23, 5],
+        [23, -5],
+        [-23, 5],
+        [-23, -5],
+        [29, 4],
+        [-29, 4],
+      ]) {
+        c.fillStyle = '#ffa7bb'
+        c.beginPath()
+        c.arc(300 + u * 6, 300 + v * 6, 13, 0, tau)
+        c.fill()
+      }
+    }
+    g.drawImage(coastalMap, east - 50, -50, 100, 100)
+    g.beginPath()
+    g.arc(pool.x, pool.z, 10.8, 0, tau)
+    g.fillStyle = '#668eb0'
+    g.fill()
+    g.strokeStyle = '#f9db87'
+    g.lineWidth = 0.46
+    g.stroke()
+    for (const [i, b] of bells.entries())
+      mark(b.x, b.z, data.bells.includes(i) ? '#27d5b7' : '#735f9e', 4, large ? i + 1 : 0)
+    if (!data.dragon) {
+      const goal = koyoGoal(data)
+      mark(goal.x, goal.z, '#ffb23a', 4)
+    }
+    for (const e of enemies) if (e.hp > 0) mark(e.p.x, e.p.z, '#ed5e55', 2.15)
+    if (large) {
+      g.textAlign = 'center'
+      g.fillStyle = 'white'
+      g.shadowColor = '#1a2345'
+      g.shadowBlur = 4
+      g.font = 'bold 3.97px Alegreya,serif'
+      for (let place of [harbor, pool, ...bells]) g.fillText(place.name, place.x, place.z - 5)
+    }
+  } else {
+    g.drawImage(terrain, -50, -50, 100, 100)
+    for (let { x, z } of springs) {
+      g.lineWidth = large ? 0.62 : 0.81
+      for (let i of [0, 1]) {
+        g.beginPath()
+        g.moveTo(x - 1, z + i)
+        g.lineTo(x, z + i - 0.91)
+        g.lineTo(x + 1, z + i)
+        g.strokeStyle = '#216478'
+        g.stroke()
+        g.strokeStyle = 'white'
+        g.translate(0, -0.33)
+        g.stroke()
+        g.translate(0, 0.33)
+      }
+    }
+    g.strokeStyle = '#f9e9be'
+    g.lineWidth = 0.35
+    g.fillStyle = '#586998'
+    g.beginPath()
+    g.arc(court.x, court.z, 11, 0, tau)
+    g.fill()
+    g.stroke()
+    g.beginPath()
+    g.arc(court.x, court.z, 7.4, 0, tau)
+    g.stroke()
+    g.fillStyle = '#fff3bb'
+    for (let k = 0; k < 8; k++) {
+      const a = (k * pi) / 4
+      g.beginPath()
+      g.arc(court.x + 9 * cos(a), court.z + 9 * sin(a), 0.55, 0, tau)
+      g.fill()
+    }
+    if (large) {
+      g.strokeStyle = '#fff4bead'
+      g.setLineDash([1, 1.2])
+      g.beginPath()
+      g.moveTo(0, 26)
+      for (let s of sites) g.lineTo(s.x, s.z)
+      g.lineTo(court.x, court.z)
+      g.stroke()
+      g.setLineDash([])
+    }
+
+    loot.filter((o) => o.visible).forEach((o) => mark(o.position.x, o.position.z, '#55ebfc', 1.6))
+    enemies.filter((o) => o.hp > 0).forEach((o) => mark(o.p.x, o.p.z, '#ed5e55', 1.93))
+    sites.forEach((s, i) =>
+      mark(
+        s.x,
+        s.z,
+        i === stage ? '#ffbe37' : i < stage ? '#45efc9' : '#78849c',
+        4.9,
+        scale > 80 ? i + 1 : 0,
+      ),
+    )
+    if (stage >= 3 && !arena && !data.clear) mark(sites[2].x, sites[2].z, '#ffd565', 5, large ? 3 : 0)
+    caches.forEach(({ x, z }, i) => {
+      if (!data.opened.includes(i)) mark(x, z, '#bc6635', 2.48)
+    })
+    if (large) {
+      g.font = 'bold 4.2px Alegreya,serif'
+      g.textAlign = 'center'
+      g.fillStyle = '#fff'
+      g.shadowColor = '#1d3753'
+      g.shadowBlur = 5
+      g.shadowOffsetY = 2
+      for (let s of [...sites, court]) {
+        const y = s === court ? s.z - 3 : s.z - 6.1
+        g.fillText(s.name, s.x, y)
+        g.fillText(s.name, s.x, y)
+      }
     }
   }
   g.translate(player.x, player.z)

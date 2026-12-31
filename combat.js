@@ -77,6 +77,7 @@ export function enchantments(scene) {
     [0x4adeff, 0x79a1ff, 0xd6ffff],
     [0x29f0b8, 0xffaccd, 0xcdffac],
     [0xffe299, 0xffffff, 0xffb853],
+    [0xe7beff, 0x966dff, 0xd6a1ff],
   ]
   return {
     cast(p, element, count, r) {

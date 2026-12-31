@@ -1,3 +1,4 @@
+import { east, tideHeight } from './koyo.js'
 import { court, makeCourt } from './aster.js'
 import { atmosphere, foliage } from './atmosphere.js'
 import * as T from 'three'
@@ -32,6 +33,7 @@ export const sites = [
 ]
 const smooth = (x) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x))
 export function height(x, z) {
+  if (x > east / 2) return tideHeight(x, z)
   if (z < -41 && Math.hypot(x - court.x, z - court.z) < 12.8) return court.y
   return terrainHeight(x, z)
 }
@@ -540,6 +542,7 @@ export function buildWorld(scene) {
     distance.value = camera.position.distanceTo(V(hero.x, hero.y + 1.57, hero.z))
     cull.forEach((fn) => fn(hero, fast))
     dome.position.copy(camera.position)
+    sea.position.x = hero.x > east / 2 ? east : 0
     sea.material.uniforms.time.value = t
     clock.value = t
     sun.target.position.copy(hero)

@@ -1,3 +1,5 @@
+import { east, harbor, rin, pool, bells, koyoGoal, buildKoyo } from './koyo.js'
+import { dragon, mask, waveEffect, makeBolt } from './storm.js'
 import song from './assets/aster.mp3'
 import { court, treasure, sentinel, windCurrents, springs } from './aster.js'
 import { makeGuide } from './atmosphere.js'
@@ -64,15 +66,16 @@ let time = 0,
   lastBasic = -10,
   dodgeTime = 0
 function view() {
+  const liftPitch = cameraLift * (arena && data.koyo ? 0.108 : 0.19)
   const dist = (zoom + cameraLift * 1.45) * Math.max(1, Math.min(1.45, 1 / camera.aspect))
   camera.position.set(
-    player.x + sin(yaw) * cos(pitch + cameraLift * 0.19) * dist,
-    player.y + 1.57 + sin(pitch + cameraLift * 0.19) * dist,
-    player.z + cos(yaw) * cos(pitch + cameraLift * 0.19) * dist,
+    player.x + sin(yaw) * cos(pitch + liftPitch) * dist,
+    player.y + 1.57 + sin(pitch + liftPitch) * dist,
+    player.z + cos(yaw) * cos(pitch + liftPitch) * dist,
   )
   camera.position.y = Math.max(
     camera.position.y,
-    (arena ? court.y : height(camera.position.x, camera.position.z)) + 0.48,
+    (arena ? battlefield().y : height(camera.position.x, camera.position.z)) + 0.48,
   )
   camera.lookAt(player.x, player.y + 1.57, player.z)
   camera.updateMatrixWorld()
@@ -87,6 +90,11 @@ const hud = $('hud'),
   shrines = [],
   saveKey = 'starfall-v1'
 const initial = {
+  koyo: false,
+  rin: false,
+  bells: [],
+  dragon: false,
+  hero: 0,
   music: true,
   mood: 0,
   guide: true,
@@ -109,6 +117,8 @@ try {
       const v = persisted[k]
       if (Array.isArray(initial[k]) ? Array.isArray(v) : typeof initial[k] === typeof v) data[k] = v
     }
+    data.bells = [0, 1, 2].slice(0, Math.min(data.bells.length, 3))
+    if (!Number.isInteger(data.hero) || data.hero < 0 || data.hero > (data.rin ? 3 : 2)) data.hero = 0
     if (![0, 1, 2].includes(data.mood)) data.mood = 0
   }
 } catch {}
@@ -121,6 +131,23 @@ const currents = windCurrents(scene, height),
   chests = treasure(scene, height),
   guide = makeGuide(scene),
   effects = enchantments(scene)
+const bolt = makeBolt(scene),
+  wave = waveEffect(scene)
+let coast,
+  nextMap = 0
+function region(koyo) {
+  data.koyo = koyo
+  if (koyo && !coast) coast = buildKoyo(scene)
+  if (coast) coast.root.visible = koyo
+  $('hud').classList.toggle('east', koyo)
+  $('questName').textContent = koyo ? 'The Bells of Koyo' : 'Echoes of the Sky'
+  $('destination').textContent = koyo ? 'Aster' : 'Koyo'
+}
+function objective() {
+  if (data.koyo) return koyoGoal(data)
+  return sites[data.stage] || sites[2]
+}
+const battlefield = () => (data.koyo ? pool : court)
 const music = new Audio(song)
 music.loop = true
 music.volume = 0.43
@@ -188,6 +215,18 @@ let hp = maxHp(),
   hold = null,
   focus = null
 const cd = party.map(() => [0, 0])
+// Each fifth connected strike hastens the party's next elemental skills.
+let streak = 0,
+  hitUntil = 0
+function connect() {
+  if (time > hitUntil) streak = 0
+  hitUntil = time + 2.6
+  streak++
+  if (streak % 5 === 0) {
+    cd.forEach((pair) => (pair[1] = Math.max(0, pair[1] - 1)))
+    sfx(580, 1180, 0.16, 'sine', 0.04)
+  }
+}
 function toast(msg) {
   $('toast').textContent = msg
   $('toast').style.opacity = 1
@@ -317,6 +356,7 @@ function spawn(i) {
     e.zones.forEach((z) => z.dispose())
     scene.remove(e.root)
     e.g.traverse((o) => {
+      if (o.isSprite) o.material.dispose()
       if (o.isMesh && o.geometry.attributes.color) {
         o.geometry.dispose()
         o.material.dispose()
@@ -324,18 +364,24 @@ function spawn(i) {
     })
   }
   foes.length = 0
-  if (i === 3 && !arena) return
-  const s = arena ? court : sites[i]
-  for (let n = 0; n < (arena ? 1 : i + 2); n++) {
-    const boss = i === 2 && n === 0,
-      ranged = !boss && i > 0 && n === 1,
+  const shrineGuard = data.koyo && !arena
+  if (!arena && (data.koyo ? !data.rin || data.bells.length >= 3 : i === 3)) return
+  const s = arena ? battlefield() : objective()
+  for (let n = 0; n < (arena || shrineGuard ? 1 : i + 2); n++) {
+    const boss = !data.koyo && i === 2 && n === 0,
+      ranged = shrineGuard ? data.bells.length !== 1 : !boss && i > 0 && n === 1,
       sz = boss ? 1.62 : 0.89
     const root = group(scene, s.x + cos(n * 2 + 1) * 3.2, 0, s.z + sin(n * 2 + 1) * 3.2),
       g = group(root)
     let animate
     if (arena) {
-      root.position.set(court.x, court.y, court.z - 2.6)
-      animate = sentinel(g)
+      root.position.set(s.x, s.y, s.z - 2.22)
+      animate = data.koyo ? dragon(g) : sentinel(g)
+    } else if (shrineGuard) {
+      root.position.set(s.x, 1.2, s.z + 2.75)
+      mask(g, s.tint)
+      bake(g)
+      g.scale.setScalar(1.1)
     } else {
       let purple = ranged ? 0x226890 : boss ? 0x902846 : 0x624494,
         armor = ranged ? 0x5fffee : boss ? 0xffc44d : 0xaf86fd
@@ -359,7 +405,19 @@ function spawn(i) {
     hud.append(label)
     label.innerHTML = '<span>' + (boss ? 'Crown Warden' : 'Lv. ' + (i + 1)) + '</span><div><i></i></div>'
     label.hidden = true
-    const life = arena ? (trial ? 5100 : 3600) : boss ? 1580 : 315 + i * 115
+    const life = data.koyo
+      ? arena
+        ? trial
+          ? 7400
+          : 4250
+        : 590 + data.bells.length * 180
+      : arena
+        ? trial
+          ? 5100
+          : 3600
+        : boss
+          ? 1580
+          : 315 + i * 115
     foes.push({
       root,
       g,
@@ -384,7 +442,11 @@ function spawn(i) {
   }
 }
 function warp(place, enter = false) {
+  region(place.x > east / 2)
+  trial = enter && (data.koyo ? data.dragon : data.clear)
+  wave.root.visible = false
   arena = enter
+  $('voyage').hidden = enter
   focused = enter
   queued = null
   recenter = false
@@ -393,11 +455,11 @@ function warp(place, enter = false) {
   cameraLift = 0
   nextMap = 0
   clearCombat()
-  player.set(place.x, 0, place.z + (arena ? 7.4 : place === start ? 0 : 2.32))
+  player.set(place.x, 0, place.z + (arena ? 7.4 : place === start || place === harbor ? 0 : 2.32))
   player.y = height(player.x, player.z)
-  const target = arena ? court : sites[data.stage] || sites[2]
-  yaw = angle = place === start ? 0 : Math.atan2(player.x - target.x, player.z - target.z)
-  pitch = arena ? 0.21 : 0.105
+  const target = arena ? battlefield() : objective()
+  yaw = angle = place === start || place === harbor ? 0 : Math.atan2(player.x - target.x, player.z - target.z)
+  pitch = arena ? (data.koyo ? 0.125 : 0.21) : 0.105
   models.forEach((m) => (m.root.rotation.y = angle))
   air = glide = false
   vy = dash = strike = lock = 0
@@ -408,8 +470,11 @@ function warp(place, enter = false) {
   if (hp <= 0 || enter) hp = maxHp()
   spawn(data.stage)
   ring(player, 0xffeea8, 3.8)
+  save()
 }
 function clearCombat() {
+  streak = hitUntil = 0
+  bolt.clear()
   effects.clear()
   fx.forEach(({ g, a }) => {
     scene.remove(g)
@@ -421,11 +486,17 @@ function clearCombat() {
 }
 const start = { x: 0, z: 26, name: 'Dawn Meadow' }
 function resumePoint() {
+  clearCombat()
   focused = false
   queued = null
   dodgeTime = 0
   if (arena) {
-    warp(court, true)
+    warp(battlefield(), true)
+    return
+  }
+  if (data.koyo) {
+    warp(harbor)
+    hp = maxHp()
     return
   }
   const s = sites[data.stage - 1]
@@ -443,10 +514,16 @@ function resumePoint() {
   cd.forEach((c) => c.fill(0))
   spawn(data.stage)
 }
-if (data.stage) resumePoint()
+region(data.koyo)
+if (data.stage || data.koyo) resumePoint()
 else spawn(0)
 function switchHero(i, silent = false) {
+  if (i === 3 && !data.rin) return
   if (i === active && !silent) return
+  $('party').children[3].hidden = !data.rin
+  $('party').classList.toggle('four', data.rin)
+  data.hero = i
+  if (!silent) save()
   if (!silent) {
     strike = 0
     lock = 0
@@ -459,16 +536,37 @@ function switchHero(i, silent = false) {
     $('party').children[n].classList.toggle('on', i === n)
   })
   hud.style.setProperty('--el', party[i].color)
+  $('a2').querySelector('svg').outerHTML = icon(i === 3 ? 'storm' : 'sword')
+  $('a2').title = i === 3 ? 'Lightning bolt' : 'Sword attack'
   $('a1').querySelector('svg').outerHTML = icon(party[i].element.toLowerCase())
   $('a1').title = party[i].skill + ' (E)'
   $('a0').title = party[i].burst + ' (Q)'
   if (!silent) {
     sfx(460, 900)
     ring(player, party[i].color, 1.53)
-    effects.cast(player, i, 15, 1)
+    effects.cast(player, i === 3 ? 4 : i, 15, 1)
   }
 }
-switchHero(0, true)
+switchHero(data.hero, true)
+function ringBell() {
+  if (!data.koyo || !data.rin || arena || data.bells.length === 3) return
+  const bell = objective()
+  if (dist(bell) > 4.5 || foes.some((e) => e.hp > 0)) return
+  if (active !== data.bells.length) {
+    toast('Use ' + bell.hero + '’s ' + bell.name + ' skill')
+    return
+  }
+  data.bells.push(active)
+  data.crystals += 2
+  data.heals++
+  hp = maxHp()
+  effects.cast(V(bell.x, 2, bell.z), active, 66, 3.7)
+  sfx(808, 414, 1.27, 'sine', 0.14)
+  toast(data.bells.length === 3 ? 'Mirror Lake is open' : bell.name + ' bell  ·  Sky crystals +2')
+  spawn(data.stage)
+  nextMap = 0
+  save()
+}
 function attack(kind) {
   if (paused || cd[active][kind] > 0) return
   if (lock > 0) {
@@ -491,13 +589,26 @@ function attack(kind) {
     inv = Math.max(inv, burst ? 0.84 : 0.34)
   }
   let r = basic ? 3.4 : burst ? 10 : 6.4
+  const storm = active === 3
+  if (storm) r = basic ? 10 : burst ? 15 : 12
   const targets = foes
     .filter((e) => e.hp > 0 && dist(e.p) < r && Math.abs(e.p.y - player.y) < 4)
     .sort((a, b) => dist(a.p) - dist(b.p))
+  if (targets.length) connect()
   if (targets.length) angle = Math.atan2(player.x - targets[0].p.x, player.z - targets[0].p.z)
-  ring(player, basic ? '#fff0bc' : c, r, basic ? 0.28 : 0.61, basic ? 'slash' : 'pulse')
+  if (storm) {
+    if (basic) targets.splice(1)
+    const p = player.clone().add(V(0, 1.37, 0))
+    const q =
+      targets[0]?.p.clone().add(V(0, arena ? 2 : 1, 0)) ||
+      p.clone().add(V(-sin(angle) * r, 0, -cos(angle) * r))
+    bolt.cast(p, q)
+    ring(q, c, basic ? 0.76 : 2.86, 0.28)
+    if (!basic) ring(player, c, r, 0.52)
+    sfx(727, 59, 0.16, 'sawtooth', 0.019)
+  } else ring(player, basic ? '#fff0bc' : c, r, basic ? 0.28 : 0.61, basic ? 'slash' : 'pulse')
   if (!basic) {
-    effects.cast(player, active, burst ? 90 : 42, r * 0.75)
+    effects.cast(player, storm ? 4 : active, burst ? 90 : 42, r * 0.75)
     if (burst) toast(party[active].burst)
   }
   if (burst) {
@@ -515,7 +626,10 @@ function attack(kind) {
     )
     if (!basic) {
       if (e.mark > 0 && e.element !== active) {
-        const reaction = ['', 'Shatter', 'Wildfire', 'Blizzard'][active + e.element]
+        const reaction =
+          storm || e.element === 3
+            ? ['Overload', 'Hailstorm', 'Cyclone'][Math.min(active, e.element)]
+            : ['', 'Shatter', 'Wildfire', 'Blizzard'][active + e.element]
         floating(e.p, reaction, c, 3.2)
         hit *= 2
         e.mark = 0
@@ -524,6 +638,7 @@ function attack(kind) {
         e.mark = 6
         e.element = active
       }
+      if (storm) e.recover += 0.75
       if (active === 0) hit = Math.round(hit * 1.29)
       if (active === 2 && !e.animate && e.wind <= 0 && dist(e.p) > 2) {
         const v = player.clone().sub(e.p)
@@ -532,17 +647,19 @@ function attack(kind) {
       }
       if (active === 1) e.chill = burst ? 4 : 2.4
     }
+    if (storm && basic) hit = Math.round(hit * 0.73)
     if (e.animate && !e.rage && e.hp - hit <= e.max * 0.5) {
       hit = e.hp - e.max * 0.5
+      e.surge = false
       e.rage = true
       e.chill = e.wind = 0
       e.recover = 0.25
       e.zones.forEach((z) => (z.root.visible = false))
       ring(e.p, 0xff3d48, 8)
-      toast('Eclipse  ·  Dodge the falling stars')
+      toast(data.koyo ? 'High tide  ·  Jump over the waves' : 'Eclipse  ·  Dodge the falling stars')
     }
     e.hp -= hit
-    effects.cast(e.p, basic ? 3 : active, basic ? 8 : 22, basic ? 0.83 : 1.44)
+    effects.cast(e.p, storm ? 4 : basic ? 3 : active, basic ? 8 : 22, basic ? 0.83 : 1.44)
     if (basic && chain === 2 && !e.animate) e.recover = Math.max(e.recover, 0.45)
     shake = Math.max(shake, 0.052)
     floating(e.p, hit, basic ? 'white' : c)
@@ -555,19 +672,27 @@ function attack(kind) {
       e.root.visible = false
       e.zones.forEach((z) => (z.root.visible = false))
       if (arena) {
-        data.clear = true
+        if (data.koyo) {
+          if (!data.dragon) data.crystals += 5
+          data.dragon = true
+          wave.root.visible = false
+        } else data.clear = true
         save()
         openPanel('win')
       }
       sfx(720, 193, 0.42)
     }
   }
+  if (!basic) ringBell()
 }
 function hurt(e, zone) {
   let p = zone.root.position
   ring(p, 0xff5045, zone.radius, 0.33)
   effects.cast(p, 0, 18, zone.radius)
   if (dist(p) > zone.radius || player.y - p.y > 1.26) return
+  takeHit(e)
+}
+function takeHit(e) {
   if (inv > 0) {
     if (dodgeTime > 0) {
       dodgeTime = 0
@@ -589,6 +714,14 @@ function hurt(e, zone) {
   if (hp === 0) openPanel('down')
 }
 function charge(e) {
+  if (data.koyo && e.animate && e.cycle % 2 === 0) {
+    e.cycle++
+    e.surge = true
+    e.charge = e.wind = e.rage ? 0.94 : 1.27
+    toast('Tidal wave  ·  Jump or dodge')
+    sfx(91, 306, 0.81, 'triangle')
+    return
+  }
   let ranged = e.ranged || (e.animate && (e.cycle++ % 3 !== 1 || dist(e.p) > 4.6))
   e.wind = e.charge = e.rage ? 0.78 : e.animate ? 1.16 : 0.93
   if (!ranged) e.zones[0].aim(e.p.x, e.p.z, e.animate ? 5 : e.boss ? 3.76 : 2.65, false)
@@ -616,6 +749,11 @@ function enemyStep(e, dt) {
   if (e.chill <= 0) {
     if (e.wind > 0) {
       e.wind -= dt
+      if (e.surge && e.wind <= 0) {
+        wave.launch(e.p)
+        e.surge = false
+        sfx(327, 50, 0.58, 'triangle')
+      }
       for (let zone of e.zones)
         if (zone.root.visible) {
           zone.charge(1 - e.wind / e.charge)
@@ -642,8 +780,8 @@ function enemyStep(e, dt) {
       }
     }
   }
-  const site = arena ? court : sites[data.stage],
-    bound = arena ? 8 : 9.4
+  const site = arena ? battlefield() : objective(),
+    bound = arena ? 8 : data.koyo ? 6.3 : 9.4
   if (Math.hypot(e.p.x - site.x, e.p.z - site.z) > bound) {
     const a = Math.atan2(e.p.x - site.x, e.p.z - site.z)
     e.p.x = site.x + bound * sin(a)
@@ -658,14 +796,37 @@ function enemyStep(e, dt) {
     e.label.querySelector('i').style.width = (e.hp / e.max) * 100 + '%'
     let l = e.label.firstChild
     l.textContent =
-      (e.boss ? 'Crown Warden' : e.ranged ? 'Starcaller' : 'Lv. ' + (data.stage + 1)) +
-      (e.mark > 0 ? ' · ' + party[e.element].element : '')
+      (data.koyo
+        ? 'Veil fox'
+        : e.boss
+          ? 'Crown Warden'
+          : e.ranged
+            ? 'Starcaller'
+            : 'Lv. ' + (data.stage + 1)) + (e.mark > 0 ? ' · ' + party[e.element].element : '')
     l.style.color = e.mark > 0 ? party[e.element].color : 'white'
     screen(e.label, e.p, e.sz * 1.77 + 0.44)
   } else e.label.hidden = true
 }
 function interact() {
   if (!focus) return
+  if (focus.type === 'rin') {
+    openPanel('rin')
+    return
+  }
+  if (focus.type === 'dragon') {
+    warp(pool, true)
+    toast('Mirror Lake  ·  Nami')
+    return
+  }
+  if (focus.type === 'bell') {
+    if (active !== data.bells.length) switchHero(data.bells.length)
+    if (cd[active][1] > 0) {
+      toast('Skill ready in ' + Math.ceil(cd[active][1]) + 's')
+      return
+    }
+    attack(1)
+    return
+  }
   if (focus.type === 'current') {
     vy = 16.5
     air = glide = true
@@ -679,7 +840,7 @@ function interact() {
   }
   if (focus.type === 'gate') {
     trial = data.clear
-    warp(court, true)
+    warp(battlefield(), true)
     toast(trial ? 'Sun Court  ·  Rematch' : 'Sun Court  ·  The last guardian')
     return
   }
@@ -717,7 +878,7 @@ function interact() {
   save()
 }
 function clearInput() {
-  drag = null
+  pinch = drag = null
   joy = null
   keys.clear()
   hold = null
@@ -727,7 +888,7 @@ function clearInput() {
 function closePanel() {
   if (hp <= 0) return
   if (paused === 'win') {
-    warp(sites[2])
+    warp(data.koyo ? harbor : sites[2])
     trial = false
   }
   paused = ''
@@ -759,18 +920,86 @@ function openPanel(id) {
   const row = (a, b) => '<div class="row"><span>' + a + '</span><span>' + b + '</span></div>'
   const heading = (t) => '<h2>' + t + '</h2>'
   const inFight = arena || foes.some((e) => e.hp > 0 && dist(e.p) < 10)
-  const travel = [start, ...sites.slice(0, data.stage)]
+  const travel = data.koyo
+    ? [harbor, ...bells.slice(0, data.bells.length)]
+    : [start, ...sites.slice(0, data.stage)]
+  const crossing = data.koyo ? 'Aster' : 'Koyo'
+  const travelButton = btn('sail', 'Travel to ' + crossing, inFight)
+  const unavailable = inFight ? '<p>Finish the fight or move to a safe area to travel.</p>' : ''
+  const intro = '<div class="villageArt" role="img" aria-label="Koyo and its guardian Nami"></div>'
   $('panel').className = id === 'm' ? 'atlas' : ''
   let html = ''
-  if (id === 'down' || id === 'win') {
+  if (id === 'voyage') {
+    html =
+      heading('The crossing') +
+      intro +
+      '<h3>' +
+      (data.koyo ? 'Aster · Echoes of the Sky' : 'Koyo · The three bells') +
+      '</h3><p>' +
+      (data.koyo
+        ? 'Return to Dawn Meadow to awaken the shrines and open the Sun Court.'
+        : 'Meet Rin in a village of red bridges and cherry trees. Ring the three bells to call the dragon of Mirror Lake.') +
+      '</p>' +
+      unavailable +
+      travelButton +
+      btn('openMap', 'Local map')
+  } else if (id === 'rin') {
+    html =
+      '<div class="rinArt"></div>' +
+      heading('Rin · Storm keeper') +
+      '<p>“Nami used to swim beneath these bridges. Then the foxes stole the voices of our bells. Help me bring her back.”</p><p>Strike from a distance with Rin. Defeat each fox, then use the matching hero’s skill beside the bell.</p>' +
+      btn('join', 'Invite Rin to the party') +
+      btn('return', 'Later')
+  } else if (id === 'j' && data.koyo) {
+    html =
+      heading('The Bells of Koyo') +
+      intro +
+      '<p>' +
+      (data.dragon
+        ? 'Nami is free. Visit Mirror Lake to challenge her again.'
+        : arena
+          ? 'Jump over Nami’s waves and dodge the falling stars.'
+          : !data.rin
+            ? 'Find Rin under the lanterns at the quay.'
+            : data.bells.length < 3
+              ? 'Defeat the fox and use ' +
+                objective().hero +
+                '’s skill near the ' +
+                objective().name +
+                ' bell.'
+              : 'Walk to the center of Mirror Lake and call Nami.') +
+      '</p>' +
+      bells
+        .map((b, i) =>
+          row(
+            b.name + ' · ' + b.hero,
+            data.bells.includes(i) ? 'Ringing' : i === data.bells.length && data.rin ? 'Tracked' : 'Silent',
+          ),
+        )
+        .join('') +
+      row('Mirror Lake', data.dragon ? 'Restored' : data.bells.length === 3 ? 'Open' : 'Sealed') +
+      btn('openMap', 'View map')
+  } else if (id === 'win' && data.koyo) {
+    html =
+      heading(trial ? 'Trial complete' : 'The voice of the lake') +
+      intro +
+      '<p>Three notes drift over the water. The shadows leave Nami’s eyes and the tide settles around the village.</p>' +
+      (!trial
+        ? row('Sky crystals', '+5') +
+          row('Glider unlocked', 'Tidewings') +
+          '<p>Your party now glides 29% faster on both islands.</p>'
+        : '') +
+      btn('leave', 'Return to the quay') +
+      btn('again', 'Rematch')
+  } else if (id === 'down' || id === 'win') {
     html =
       id === 'down'
         ? heading('The party has fallen') +
           (arena
-            ? '<p>Challenge the Sunkeeper again with full health, or return to Sunwatch to explore and upgrade your weapons.</p>'
+            ? '<p>Try again with full health, or leave to explore and upgrade your weapons.</p>'
             : '<p>Return to your last checkpoint with full health. Your items and upgrades are safe.</p>') +
           btn('retry', 'Try again') +
-          (arena ? btn('leave', 'Return to Sunwatch') : '')
+          (arena ? btn('leave', data.koyo ? 'Return to the quay' : 'Return to Sunwatch') : '')
         : heading(trial ? 'Trial complete' : 'The skies awaken') +
           '<div class="seal">' +
           icon('star') +
@@ -782,21 +1011,25 @@ function openPanel(id) {
           btn('again', 'Rematch')
   } else if (id === 'm') {
     html =
-      heading('Isles of Aster') +
+      heading(data.koyo ? 'Koyo' : 'Isles of Aster') +
       '<div class="mapgrid"><canvas id="large" width="820" height="820"></canvas><section><h3>Fast travel</h3>' +
       (inFight ? '<p>Unavailable in combat.</p>' : '') +
       travel.map((s, i) => btn('travel' + i, s.name, inFight)).join('') +
-      '<h3>Map key</h3><p class="legend"><span>◆</span>  Objective<br><span>◆</span>  Sky crystal<br><span>◆</span>  Treasure chest<br><span>◆</span>  Guardian<br>↟  Wind current</p></section></div>'
+      travelButton +
+      (data.koyo
+        ? '<h3>Map key</h3><p class="legend eastKey"><span>◆</span> Objective<br><span>◆</span> Bell<br><span>◆</span> Veil fox</p></section></div>'
+        : '<h3>Map key</h3><p class="legend"><span>◆</span>  Objective<br><span>◆</span>  Sky crystal<br><span>◆</span>  Treasure chest<br><span>◆</span>  Guardian<br>↟  Wind current</p></section></div>')
   } else if (id === 'h') {
     html =
       heading('Controls') +
       [
         ['Move', 'W A S D  /  joystick'],
         ['Camera', 'Drag  /  arrow keys'],
-        ['Zoom', 'Mouse wheel'],
+        ['Zoom', 'Mouse wheel  /  pinch'],
         ['Attack', 'Click or hold J'],
         ['Skill  /  burst', 'E  /  Q'],
-        ['Switch hero', '1  2  3'],
+        ['Switch hero', '1  2  3  4'],
+        ['Travel between regions', 'V'],
         ['Jump  /  glide', 'Space  /  twice'],
         ['Dodge', 'Shift'],
         ['Focus target', 'C  /  crosshair'],
@@ -806,7 +1039,7 @@ function openPanel(id) {
       ]
         .map((a) => row(...a))
         .join('') +
-      '<p>Tap portraits and action icons on touchscreens.</p>'
+      '<p>Tap portraits and action icons on touchscreens. Chain five hits to shorten every hero’s skill cooldown by a second. The numbers on portraits show how long until their next skill.</p>'
   } else if (id === 'j') {
     html =
       heading('Echoes of the Sky') +
@@ -827,9 +1060,12 @@ function openPanel(id) {
       row('4 · Sun Court', data.clear ? 'Restored' : data.stage === 3 ? 'Open' : 'Sealed') +
       '<p>Chain skills from different heroes within six seconds for double damage. Dodge the red rings or jump before they strike.</p>' +
       party
+        .slice(0, data.rin ? 4 : 3)
         .map(
           (p, i) =>
-            '<div class="row"><div class="portrait" style="--offset:' +
+            '<div class="row"><div class="portrait hero' +
+            i +
+            '" style="--offset:' +
             i * 50 +
             '%"></div><strong>' +
             p.name +
@@ -840,7 +1076,9 @@ function openPanel(id) {
             '</span></div>',
         )
         .join('') +
-      '<p>Aria deals extra damage. Kael freezes enemies. Lumi draws foes in and heals the party.</p>' +
+      '<p>Aria deals extra damage. Kael freezes enemies. Lumi draws foes in and heals the party. ' +
+      (data.rin ? 'Rin strikes from a distance.' : 'Visit Koyo to recruit a fourth hero.') +
+      '</p>' +
       btn('openMap', 'View map')
   } else if (id === 'b') {
     html =
@@ -855,6 +1093,7 @@ function openPanel(id) {
         .join('') +
       '</div>' +
       row('Weapon bonus', '+' + data.power * 23 + '%') +
+      row('Glider', data.dragon ? 'Tidewings · +29% speed' : 'Skyfeather') +
       '<p>Use a tonic to restore up to 450 HP or spend three crystals to increase party damage by 23%.</p>' +
       btn('drink', 'Use tonic', !data.heals || hp === maxHp()) +
       btn(
@@ -879,9 +1118,9 @@ function openPanel(id) {
       row('Camera shake', btn('shake', data.shake ? 'On' : 'Off')) +
       row('Graphics', btn('quality', data.quality ? 'High' : 'Performance')) +
       row('How to play', btn('guide', 'Controls')) +
-      '<p>Awakened shrines and items save automatically on this device.</p>' +
+      '<p>Quest progress and items save automatically on this device.</p>' +
       btn('return', 'Resume') +
-      (arena ? btn('leave', 'Leave court') : '') +
+      (arena ? btn('leave', data.koyo ? 'Leave lake' : 'Leave court') : '') +
       btn('reset', 'New journey')
   }
   $('content').innerHTML = html
@@ -914,16 +1153,31 @@ function openPanel(id) {
       }
   }
   for (let [el, fn] of Object.entries({
+    sail: () => {
+      if (!inFight) {
+        warp(data.koyo ? start : harbor)
+        closePanel()
+        toast(data.koyo ? 'Koyo  ·  Lantern Quay' : 'Aster  ·  Dawn Meadow')
+      }
+    },
+    join: () => {
+      data.rin = true
+      switchHero(3)
+      spawn(data.stage)
+      closePanel()
+      nextMap = 0
+      toast('Rin joined  ·  Storm')
+    },
     leave: () => {
       paused = ''
       trial = false
-      warp(sites[2])
+      warp(data.koyo ? harbor : sites[2])
       closePanel()
     },
     again: () => {
       paused = ''
       trial = true
-      warp(court, true)
+      warp(battlefield(), true)
       closePanel()
     },
     brew: () => {
@@ -941,8 +1195,10 @@ function openPanel(id) {
     reset: () => openPanel('reset'),
     confirm: () => {
       arena = trial = false
+      $('voyage').hidden = false
       data = {
         ...initial,
+        bells: [],
         opened: [],
         collected: [],
         quality: data.quality,
@@ -952,6 +1208,8 @@ function openPanel(id) {
         music: data.music,
         shake: data.shake,
       }
+      region(false)
+      wave.root.visible = false
       clearCombat()
       focus = null
       queued = null
@@ -1001,14 +1259,15 @@ function action(k) {
     if (k === 'escape' || k === paused) closePanel()
     return
   }
-  if (['m', 'b', 'escape', 'h', 'j'].includes(k)) openPanel(k)
+  if (k === 'v') openPanel('voyage')
+  else if (['m', 'b', 'escape', 'h', 'j'].includes(k)) openPanel(k)
   else if (k === 'c') {
     const nearby = foes.some((e) => e.hp > 0 && (arena || dist(e.p) < 11))
     focused = nearby && !focused
     recenter = !nearby
   } else if (k === 'f') interact()
   else if (k === 'r') heal()
-  else if (['1', '2', '3'].includes(k)) switchHero(+k - 1)
+  else if (['1', '2', '3', '4'].includes(k)) switchHero(+k - 1)
   else if (k === 'e' || k === 'q' || k === 'attack') attack(k === 'e' ? 1 : k === 'q' ? 0 : 2)
   else if (k === ' ') {
     if (!air) {
@@ -1056,15 +1315,36 @@ for (let b of document.querySelectorAll('[data-key]')) {
     }
 }
 const world = $('world')
-let drag = null
+let drag = null,
+  pinch = null
+function fingerSpan() {
+  return Math.hypot(drag.x - pinch.x, drag.y - pinch.y)
+}
 world.onpointerdown = (e) => {
-  if (paused || drag) return
+  if (paused || pinch) return
+  if (drag) {
+    if (e.pointerType !== 'touch') return
+    world.setPointerCapture(e.pointerId)
+    drag.moved = Infinity
+    pinch = { id: e.pointerId, x: e.clientX, y: e.clientY }
+    return
+  }
   world.setPointerCapture(e.pointerId)
   enableAudio()
   drag = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: 0 }
 }
 world.onpointermove = (e) => {
-  if (!drag || drag.id !== e.pointerId || paused) return
+  if (!drag || paused) return
+  if (pinch) {
+    const finger = e.pointerId === drag.id ? drag : e.pointerId === pinch.id ? pinch : null
+    if (!finger) return
+    const last = fingerSpan()
+    finger.x = e.clientX
+    finger.y = e.clientY
+    zoom = clamp(zoom + (last - fingerSpan()) * 0.021, 3.65, 9)
+    return
+  }
+  if (drag.id !== e.pointerId) return
   let dx = e.clientX - drag.x,
     dy = e.clientY - drag.y
   drag.x = e.clientX
@@ -1097,9 +1377,11 @@ stick.onpointermove = (e) => {
 }
 function release(e) {
   if (e.pointerId === hold) hold = null
+  if (pinch?.id === e.pointerId) pinch = null
   if (drag?.id === e.pointerId) {
     if (drag.moved < 7 && e.type === 'pointerup') attack(2)
-    drag = null
+    drag = pinch ? { ...pinch, moved: Infinity } : null
+    pinch = null
   }
   if (e.pointerId === joy) {
     stickX = stickY = 0
@@ -1121,11 +1403,18 @@ function move(dt) {
   else if (!air && dash <= 0) stamina = Math.min(1, stamina + dt * 0.175)
   if (stamina === 0) glide = false
   run = T.MathUtils.damp(run, Math.min(1, len), 13, dt)
-  let speed = dash > 0 ? 15 : glide ? 7 : Math.min(1, len) * 5.8
+  let speed =
+    dash > 0
+      ? 15
+      : glide
+        ? data.dragon
+          ? 9
+          : 7
+        : Math.min(1, len) * (data.koyo && !air && player.y < 0 ? 4.1 : 5.8)
   let dir = dash > 0 || len < 0.06 ? angle : yaw + Math.atan2(-x, -z)
   let u = player.x - dt * speed * sin(dir),
     v = player.z - dt * speed * cos(dir)
-  for (let [a, b, r] of blocks) {
+  for (let [a, b, r] of data.koyo ? coast.obstacles : blocks) {
     const d = Math.hypot(u - a, v - b)
     if (d < r + 0.28 && d > 0.001 && (!air || player.y - height(a, b) < 2)) {
       u = a + ((u - a) * (r + 0.28)) / d
@@ -1141,9 +1430,13 @@ function move(dt) {
         v = boss.p.z + 1.62 * cos(a)
       }
     }
+    const court = battlefield()
     const d = Math.max(court.r, Math.hypot(u - court.x, v - court.z))
     player.x = court.x + ((u - court.x) * court.r) / d
     player.z = court.z + ((v - court.z) * court.r) / d
+  } else if (data.koyo) {
+    player.x = clamp(u, east - 40, east + 40)
+    player.z = clamp(v, -43, 37)
   } else if (height(u, v) > 0.16) {
     player.x = u
     player.z = v
@@ -1160,16 +1453,35 @@ function move(dt) {
   } else player.y = y
   const m = models[active]
   m.root.position.copy(player)
+  if (data.koyo && player.y < 0) {
+    m.root.position.y += 0.055 * sin(time * 5)
+    if (run > 0.14 && Math.floor((time - dt) * 3) !== Math.floor(time * 3))
+      ring(V(player.x, -0.137, player.z), 0xa6ffff, 0.63, 0.44)
+  }
   m.root.rotation.y +=
     Math.atan2(sin(angle - m.root.rotation.y), cos(angle - m.root.rotation.y)) * (1 - Math.exp(-dt * 22))
-  m.animate(time, run, air, strike > 0 ? 1 - strike / 0.32 : 0, glide, chain, dash)
+  m.animate(
+    time,
+    run,
+    air,
+    strike > 0 ? 1 - strike / 0.32 : 0,
+    glide,
+    chain,
+    dash,
+    data.dragon,
+    data.koyo && player.y < 0 && !air,
+  )
+}
+function label(id, msg) {
+  const node = $(id)
+  if (node.textContent !== String(msg)) node.textContent = msg
 }
 function updateHud() {
   const stage = data.stage,
     s = sites[stage],
     alive = foes.filter((e) => e.hp > 0).length
   const close = s && dist(s) < 10
-  $('task').textContent = close
+  let task = close
     ? alive
       ? 'Defeat the guardians · ' + alive + ' left'
       : 'Awaken ' + s.name
@@ -1180,10 +1492,41 @@ function updateHud() {
           ? 'Sun Court restored'
           : 'Enter the Sunwatch portal'
       : 'Awaken the shrines  (' + stage + '/3)'
+  const target = objective()
+  const nearBell = data.koyo && data.rin && !arena && data.bells.length < 3 && dist(target) < 4.5
+  if (data.koyo) {
+    task = arena
+      ? 'Break the curse on Nami'
+      : !data.rin
+        ? 'Meet Rin at Lantern Quay'
+        : data.bells.length === 3
+          ? data.dragon
+            ? 'Koyo is safe'
+            : 'Go to Mirror Lake'
+          : (alive ? 'Defeat the ' + target.name + ' fox' : 'Ring the ' + target.name + ' bell') +
+            '  ·  ' +
+            data.bells.length +
+            '/3'
+  }
+  if (time > hitUntil) streak = 0
+  const combo = $('combo')
+  combo.hidden = streak < 3
+  if (streak >= 3) {
+    label('comboCount', streak + ' hits')
+    combo.classList.toggle('reward', streak % 5 === 0)
+    $('timer').style.transform = 'scaleX(' + (hitUntil - time) / 2.6 + ')'
+  }
+  label('task', task)
+  for (let i = 0; i < party.length; i++) {
+    const seconds = Math.max(0, Math.ceil(cd[i][1]))
+    const pic = $('party').children[i]
+    const text = seconds > 0 && active !== i ? String(seconds) : ''
+    if (pic.dataset.wait !== text) pic.dataset.wait = text
+  }
   $('aim').classList.toggle('on', focused)
-  $('dose').textContent = data.heals
-  $('level').textContent = 'Lv. ' + (1 + stage) + '   ·   ' + party[active].name
-  $('hp').textContent = Math.ceil(hp) + ' / ' + maxHp()
+  label('dose', data.heals)
+  label('level', 'Lv. ' + (1 + stage) + '   ·   ' + party[active].name)
+  label('hp', Math.ceil(hp) + ' / ' + maxHp())
   $('life').style.width = (hp / maxHp) * 100 + '%'
   $('life').style.background = hp / maxHp < 0.26 ? '#ff6956' : '#76f1a1'
   $('stamina').style.width = stamina * 100 + '%'
@@ -1195,30 +1538,41 @@ function updateHud() {
       left = cd[active][i]
     b.classList.toggle('cool', left > 0)
     if (left > 0) b.style.setProperty('--remaining', (left / (i ? 4.8 : 14)) * 360 + 'deg')
-    b.querySelector('b').textContent = left > 0 ? Math.ceil(left) : ''
+    const counter = b.querySelector('b'),
+      text = left > 0 ? String(Math.ceil(left)) : ''
+    if (counter.textContent !== text) counter.textContent = text
   }
   focus = null
-  for (let o of loot)
-    if (o.visible) {
-      o.rotation.y = time * 1.64
-      o.position.y = o.userData.y + 0.136 * sin(time * 2 + o.userData.i)
-      if (dist(o.position) < 2.12 && Math.abs(player.y - o.position.y) < 2) focus = { type: 'loot', obj: o }
-    }
-  shrines.forEach(({ g, crystal, light, beam }, i) => {
-    g.rotation.y = time * 0.82
-    g.position.y = 2 + 0.18 * sin(2 * time)
-    beam.visible = i === stage || (stage === 3 && i === 2 && !arena)
-    light.visible = i <= stage
-    crystal.material.color.set(i < stage ? 0x38f4c6 : i === stage ? 0xffb235 : 0x645d84)
-  })
-  for (let spring of springs) if (!air && dist(spring) < 1.45) focus = { type: 'current' }
-  for (let c of chests)
-    if (!air && !data.opened.includes(c.id) && dist(c.position) < 2.08) focus = { type: 'cache', obj: c }
-  if (stage === 3 && !arena && !air && dist(sites[2]) < 3.26) focus = { type: 'gate' }
-  if (s && !air && !alive && dist(s) < 3.26) focus = { type: 'shrine' }
+  if (!data.koyo) {
+    for (let o of loot)
+      if (o.visible) {
+        o.rotation.y = time * 1.64
+        o.position.y = o.userData.y + 0.136 * sin(time * 2 + o.userData.i)
+        if (dist(o.position) < 2.12 && Math.abs(player.y - o.position.y) < 2) focus = { type: 'loot', obj: o }
+      }
+    shrines.forEach(({ g, crystal, light, beam }, i) => {
+      g.rotation.y = time * 0.82
+      g.position.y = 2 + 0.18 * sin(2 * time)
+      beam.visible = i === stage || (stage === 3 && i === 2 && !arena)
+      light.visible = i <= stage
+      crystal.material.color.set(i < stage ? 0x38f4c6 : i === stage ? 0xffb235 : 0x645d84)
+    })
+    for (let spring of springs) if (!air && dist(spring) < 1.45) focus = { type: 'current' }
+    for (let c of chests)
+      if (!air && !data.opened.includes(c.id) && dist(c.position) < 2.08) focus = { type: 'cache', obj: c }
+    if (stage === 3 && !arena && !air && dist(sites[2]) < 3.26) focus = { type: 'gate' }
+    if (s && !air && !alive && dist(s) < 3.26) focus = { type: 'shrine' }
+  } else if (!arena && !air) {
+    if (!data.rin && dist(rin) < 3) focus = { type: 'rin' }
+    else if (nearBell && !alive) focus = { type: 'bell' }
+    else if (data.bells.length === 3 && dist(pool) < 5.5) focus = { type: 'dragon' }
+  }
   $('use').hidden = !focus
   if (focus)
     $('use').lastElementChild.textContent = {
+      rin: 'Talk to Rin',
+      bell: target.hero + ' · Ring the ' + target.name + ' bell',
+      dragon: data.dragon ? 'Rematch · Nami' : 'Challenge Nami',
       current: 'Ride the wind',
       loot: 'Take sky crystal',
       cache: 'Open treasure',
@@ -1229,23 +1583,33 @@ function updateHud() {
   if (arena && alive) {
     const e = foes[0]
     $('bossLife').style.width = (e.hp / e.max) * 100 + '%'
-    $('phase').textContent = e.rage ? 'Eclipse' : 'Sunkeeper'
+    label(
+      'phase',
+      data.koyo
+        ? e.rage
+          ? 'Nami · High tide'
+          : 'Nami, Spirit of the Lake'
+        : e.rage
+          ? 'Eclipse'
+          : 'Sunkeeper',
+    )
   }
   if (
     arena ||
-    data.clear ||
+    (data.koyo ? data.dragon || focus || (alive && nearBell) : data.clear) ||
     focus?.type === 'gate' ||
     (close && alive && foes.some((e) => e.hp > 0 && dist(e.p) < 9)) ||
     focus?.type === 'shrine'
   )
     $('marker').hidden = true
   else {
-    screen($('marker'), shrines[Math.min(stage, 2)].p.position, 5.45, true)
+    const waypoint = data.koyo ? V(target.x, 1.2, target.z) : shrines[Math.min(stage, 2)].p.position
+    screen($('marker'), waypoint, data.koyo ? (data.rin ? 4.4 : 2.68) : 5.45, true)
     if (innerWidth < 750 && parseFloat($('marker').style.left) > 79) $('marker').style.left = '79%'
-    $('marker').lastElementChild.textContent = Math.round(dist(s || sites[2])) + ' m'
+    $('marker').lastElementChild.textContent = Math.round(dist(target)) + ' m'
   }
   if (time >= nextMap) {
-    const target = s || (!data.clear ? sites[2] : null)
+    const target = (data.koyo ? data.dragon : data.clear) ? null : objective()
     $('compass').hidden = arena
     if (!arena) bearing(yaw, target ? Math.atan2(player.x - target.x, player.z - target.z) : null)
     map($('mini'), player, yaw, arena ? 31 : 64, data, loot, foes, arena)
@@ -1260,16 +1624,27 @@ function quality() {
   } else renderer.shadowMap.enabled = true
 }
 quality()
+function softShadow() {
+  const el = document.createElement('canvas')
+  el.width = el.height = 64
+  const c = el.getContext('2d'),
+    grad = c.createRadialGradient(32, 32, 0, 32, 32, 32)
+  grad.addColorStop(0, 'white')
+  grad.addColorStop(0.33, '#ffffffc9')
+  grad.addColorStop(1, '#ffffff00')
+  c.fillStyle = grad
+  c.fillRect(0, 0, 64, 64)
+  return new T.CanvasTexture(el)
+}
 const shadow = mesh(
   scene,
-  new T.CircleGeometry(0.47, 24),
-  new T.MeshBasicMaterial({ color: 0x302129, depthWrite: false, transparent: true, opacity: 0.24 }),
+  new T.PlaneGeometry(1.42, 1.42),
+  new T.MeshBasicMaterial({ map: softShadow(), color: 0x231830, depthWrite: false, transparent: true }),
 )
 shadow.castShadow = false
 shadow.receiveShadow = false
 shadow.rotation.x = -pi / 2
-let nextMap = 0,
-  prev = performance.now()
+let prev = performance.now()
 function frame(now) {
   requestAnimationFrame(frame)
   const dt = clamp((now - prev) * 0.001, 0, 0.105)
@@ -1277,8 +1652,8 @@ function frame(now) {
   if (paused) return
   time += dt
   for (let c of cd) {
-    c[0] -= dt
-    c[1] -= dt
+    c[0] = Math.max(0, c[0] - dt)
+    c[1] = Math.max(0, c[1] - dt)
   }
   lock -= dt
   strike -= dt
@@ -1294,7 +1669,7 @@ function frame(now) {
   if (focused || recenter) {
     const nearest = foes.filter((e) => e.hp > 0).sort((a, b) => dist(a.p) - dist(b.p))[0]
     if (!nearest || (!arena && dist(nearest.p) > 13)) focused = false
-    const dest = focused ? nearest.p : sites[data.stage] || sites[2]
+    const dest = focused ? nearest.p : objective()
     const a = Math.atan2(player.x - dest.x, player.z - dest.z) - yaw
     if (focused || recenter) yaw += Math.atan2(sin(a), cos(a)) * (1 - Math.exp(-(focused ? 5 : 11) * dt))
     if (Math.abs(sin(a)) < 0.002 && cos(a) > 0) recenter = false
@@ -1308,17 +1683,21 @@ function frame(now) {
     V(0, 0, 1),
     V(height(x - 0.18, z) - height(x + 0.18, z), 0.36, height(x, z - 0.18) - height(x, z + 0.18)).normalize(),
   )
-  shadow.material.opacity = 0.23 / (1 + Math.abs(player.y - ground))
+  shadow.visible = ground >= 0
+  shadow.material.opacity = 0.47 / (1 + Math.abs(player.y - ground))
   if (shake > 0) {
     if (data.shake) camera.position.y += shake * sin(time * 91)
     shake = Math.max(0, shake - dt * 0.81)
   }
   landscape(time, camera, player, !data.quality, data.mood)
-  currents(time, yaw, player)
+  if (data.koyo) coast.update(time, camera, player, data)
+  if (!data.koyo) currents(time, yaw, player)
   guide(time, dt, player, yaw, data.guide && !fighting)
-  chests.forEach((c) => c.update(time, data.opened.includes(c.id), dt))
+  if (!data.koyo) chests.forEach((c) => c.update(time, data.opened.includes(c.id), dt))
   effects.step(dt)
-  for (let e of foes) enemyStep(e, dt)
+  bolt.step(dt)
+  if (wave.root.visible && data.koyo && arena) wave.step(dt, player, () => takeHit(foes[0]))
+  if (!paused) for (let e of foes) enemyStep(e, dt)
   updateFx()
   updateHud()
   renderer.render(scene, camera)
